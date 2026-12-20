@@ -44,7 +44,7 @@
 
   function showPrivacy() {
     if (['relay','code','joining','reconnect','requested'].includes(step)) {
-      $('privacy').textContent = 'Creating or joining contacts ppng.io. It sees IPs, timing and sizes. Low encrypts messages and files in your browser. Calls use WebRTC, may reveal your IP to your friend and may need TURN.';
+      $('privacy').textContent = 'Creating or joining contacts ppng.io. It sees IPs, timing and sizes. Low encrypts messages, files and relay calls in your browser. Auto tries WebRTC first, which can reveal your IP to your friend. Choose Relay for calls to skip WebRTC.';
       return;
     }
     const isLan = mode?.startsWith('lan-');
@@ -55,7 +55,13 @@
     $('privacy').textContent = isLan ? 'LAN mode keeps discovery on your local network.'
       : mode === 'internet' ? routes : 'The Low relay handles encrypted chat and call setup. For calls, ' + routes;
   }
-  for (const id of ['stun','relayOnly']) $(id).onchange = showPrivacy;
+  $('stun').onchange = showPrivacy;
+  $('relayOnly').onchange = () => {
+    if (!$('relayOnly').checked) $('callRoute').value = 'auto';
+    calls.refresh();
+    showPrivacy();
+    if (online && link instanceof T.WebRelay) routeHint();
+  };
 
   function guide(title, text, label) {
     $('heading').textContent = title;
@@ -176,7 +182,8 @@
   }
   const signal = value => send('signal', enc.encode(JSON.stringify(value)));
   const calls = LowCalls({
-    $, signal, media: () => link?.media, config, note, report
+    $, signal, media: () => link?.media, getRelay: () => link instanceof T.WebRelay ? link : null,
+    config, note, report
   });
   const home = LowHome({
     $, note, report, signal, enter, showSettings, signOut,
@@ -186,14 +193,21 @@
       beginRelay(saved ? saved.role === 'host' : host, saved, entries, code, peer)
   });
 
+  function routeHint() {
+    if ($('callRoute').value === 'relay') note('Encrypted relay calls via ppng.io · skips WebRTC · extra delay and fewer video frames');
+    else if ($('callRoute').value === 'webrtc') note('WebRTC only · calls may require TURN. HTTPS fallback is off.');
+    else note('Auto tries WebRTC first. Choose Relay to skip direct calls and avoid sharing your IP with your friend.');
+  }
+  $('callRoute').onchange = routeHint;
+
   function accepted() {
     clearTimeout(connectTimer);
     status(true, 'connected');
     if ($('chat').hidden) showChat();
     home.connected(session.role);
-    note(link instanceof T.WebRelay
-      ? 'Encrypted relay chat · calls use WebRTC and may need TURN'
-      : 'Encrypted session ready');
+    calls.refresh();
+    if (link instanceof T.WebRelay) routeHint();
+    else note('Encrypted session ready');
   }
 
   function connection(up) {

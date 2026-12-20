@@ -194,7 +194,7 @@ const LowTransport = (() => {
       };
     }
 
-    async local(offer) {
+    async local(offer, gatherTimeout) {
       const pc = this.pc;
       if (offer) {
         await pc.setRemoteDescription(offer);
@@ -203,7 +203,7 @@ const LowTransport = (() => {
         for (const type of ['audio','video']) pc.addTransceiver(type, { direction: 'sendrecv' });
       }
       await pc.setLocalDescription(offer ? await pc.createAnswer() : await pc.createOffer());
-      await gather(pc);
+      await gather(pc, gatherTimeout);
       if (pc.signalingState === 'closed') throw Error('Connection closed.');
       const { type, sdp } = pc.localDescription;
       const relay = / typ relay(?:\s|$)/.test(sdp);

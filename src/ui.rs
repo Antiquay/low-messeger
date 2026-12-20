@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-const CSP: &str = "default-src 'self'; connect-src 'self' https://ppng.io; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; img-src blob: data:; media-src blob:";
+const CSP: &str = "default-src 'self'; script-src 'self' blob:; worker-src blob:; connect-src 'self' https://ppng.io; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; img-src blob: data:; media-src blob:";
 const MAX_HTTP: usize = 12;
 const STATIC: &[(&str, &str, &[u8])] = &[
     (
@@ -46,6 +46,11 @@ const STATIC: &[(&str, &str, &[u8])] = &[
         include_bytes!("home.js"),
     ),
     (
+        "/relay-media.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("relay-media.js"),
+    ),
+    (
         "/calls.js",
         "text/javascript; charset=utf-8",
         include_bytes!("calls.js"),
@@ -60,7 +65,7 @@ const STATIC: &[(&str, &str, &[u8])] = &[
 /// Build from the same embedded resources as the web UI. No session state
 /// is consulted, so the exported file has no user data or credentials.
 pub fn portable() -> String {
-    let csp = "default-src 'none'; connect-src https://ppng.io; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; img-src blob: data:; media-src blob:";
+    let csp = "default-src 'none'; connect-src https://ppng.io; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; img-src blob: data:; media-src blob:";
     let mut html = include_str!("index.html").replace(
         r#"<link rel="stylesheet" href="/low.css">"#,
         &format!(
@@ -280,8 +285,8 @@ mod tests {
     #[test]
     fn portable_client_is_complete_and_standalone() {
         let html = portable();
-        assert_eq!(html.matches("<script>").count(), 6);
-        assert_eq!(html.matches("</script>").count(), 6);
+        assert_eq!(html.matches("<script>").count(), 7);
+        assert_eq!(html.matches("</script>").count(), 7);
         assert!(!html.contains("<script defer"));
         assert!(!html.contains("rel=\"stylesheet\""));
         assert!(html.contains(include_str!("low.css")));
@@ -289,6 +294,8 @@ mod tests {
         assert!(html.contains(include_str!("storage.js")));
         assert!(html.contains(include_str!("home.js")));
         assert!(html.contains(include_str!("requests.js")));
+        assert!(html.contains(include_str!("relay-media.js")));
+        assert!(html.contains(r#"id="callRoute""#));
         assert!(html.contains(r#"id="lookupForm""#));
         assert!(html.contains(r#"id="rememberMe""#));
         assert!(html.contains(r#"id="authForm""#));

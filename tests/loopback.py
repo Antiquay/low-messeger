@@ -110,7 +110,7 @@ def main():
         local = ui(app)
         assert request(local, '/mode')[1] == b'internet'
         assert request(local, '/next/0')[0] == 404
-        for path in ['/', '/app.js', '/transport.js', '/storage.js', '/requests.js', '/home.js', '/calls.js', '/low.css']:
+        for path in ['/', '/app.js', '/transport.js', '/storage.js', '/requests.js', '/home.js', '/relay-media.js', '/calls.js', '/low.css']:
             assert request(local, path)[0] == 200
         print('Internet UI and API isolation passed')
 

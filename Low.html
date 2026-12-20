@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Low 0.5 / private terminal</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://ppng.io; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; img-src blob: data:; media-src blob:">
+  <title>Low 0.6 / private terminal</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://ppng.io; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; img-src blob: data:; media-src blob:">
   <style>* { box-sizing: border-box }
 body {
   --bg: #0a100f; --panel: #101a18; --fg: #dcece4; --accent: #78efab; --line: #294039;
@@ -142,9 +142,9 @@ p { margin: 8px 0 20px }
 .log img, video { max-width: 100%; max-height: 38vh; display: block; margin: 6px 0 }
 .divider { border-bottom: 1px dashed var(--line); color: var(--dim); font-size: 12px; padding: 4px 0 }
 #stage { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap }
-#stage:has(> [hidden] + [hidden] + [hidden]) { display: none }
+#stage:not(:has(> :not([hidden]))) { display: none }
 #local { max-width: 20%; max-height: 14vh }
-#remote { max-width: 75% }
+#remote, #relayRemote { max-width: 75%; max-height: 38vh }
 #sound { max-height: 42px; max-width: 100% }
 footer { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 12px }
 #notice { flex: 1; overflow-wrap: anywhere }
@@ -388,7 +388,13 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
     <nav>
       <button id="voice">/voice</button>
       <button id="video">/video</button>
+      <select id="callRoute" aria-label="Call route" title="Auto switches to the encrypted HTTPS relay when WebRTC fails. Relay skips direct calls and may add delay." hidden>
+        <option value="auto">Calls · Auto</option>
+        <option value="relay">Calls · Relay</option>
+        <option value="webrtc">WebRTC only</option>
+      </select>
       <button hidden id="accept" class="primary">accept</button>
+      <button hidden id="enableAudio" class="primary">enable audio</button>
       <button hidden id="share">/share</button>
       <button hidden id="mute">mute</button>
       <button hidden id="end">end</button>
@@ -397,6 +403,7 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
     </nav>
     <div id="stage" hidden>
       <video id="remote" autoplay muted playsinline controls hidden></video>
+      <img id="relayRemote" alt="Friend’s live video" hidden>
       <video id="local" autoplay playsinline muted hidden></video>
       <audio id="sound" autoplay controls hidden></audio>
     </div>
@@ -413,7 +420,7 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
   </div>
   <footer>
     <span id="notice" role="status">Loading Low…</span>
-    <span id="version">v0.5 · 1:1</span>
+    <span id="version">v0.6 · 1:1</span>
   </footer>
 </main>
 <script>
@@ -613,7 +620,7 @@ const LowTransport = (() => {
       };
     }
 
-    async local(offer) {
+    async local(offer, gatherTimeout) {
       const pc = this.pc;
       if (offer) {
         await pc.setRemoteDescription(offer);
@@ -622,7 +629,7 @@ const LowTransport = (() => {
         for (const type of ['audio','video']) pc.addTransceiver(type, { direction: 'sendrecv' });
       }
       await pc.setLocalDescription(offer ? await pc.createAnswer() : await pc.createOffer());
-      await gather(pc);
+      await gather(pc, gatherTimeout);
       if (pc.signalingState === 'closed') throw Error('Connection closed.');
       const { type, sdp } = pc.localDescription;
       const relay = / typ relay(?:\s|$)/.test(sdp);
@@ -1744,7 +1751,7 @@ function LowHome({ $, note, report, signal, enter, resume, pair, showSettings, s
     editing.set(me.photo, me.name);
     $('staySignedIn').checked = remembered;
     $('allowRequests').checked = !!me.requests;
-    $('version').textContent = 'v0.5 · ' + (me.history ? 'local history' : 'history off');
+    $('version').textContent = 'v0.6 · ' + (me.history ? 'local history' : 'history off');
   }
 
   async function loadFriends() {
@@ -2278,11 +2285,357 @@ function LowHome({ $, note, report, signal, enter, resume, pair, showSettings, s
 <script>
 'use strict';
 
-function LowCalls({ $, signal, media, config, report, note }) {
+// HTTPS calls use their own short-lived paths on the same relay as chat.
+// No audio or video packet passes through the chat queue or message history.
+const LowRelayMedia = (() => {
+  const T = LowTransport;
+  const RATE = 16000, PERIOD = 360, FRAME_LIMIT = 80000;
+  const MAX_PACKET = 4 + RATE * 2 + 2 * (4 + FRAME_LIMIT) + 28;
+  const processor = `
+    class LowInput extends AudioWorkletProcessor {
+      constructor() {
+        super();
+        this.block = new Float32Array(2048);
+        this.used = 0;
+      }
+      process(inputs) {
+        const channel = inputs[0][0];
+        if (channel) {
+          for (const sample of channel) {
+            this.block[this.used++] = sample;
+            if (this.used === this.block.length) {
+              this.port.postMessage(this.block);
+              this.used = 0;
+            }
+          }
+        }
+        // Leave the output silent. Only the other person's audio plays locally.
+        return true;
+      }
+    }
+    registerProcessor('low-input', LowInput);
+  `;
+
+  // A bounded second of mono audio, plus at most two JPEGs. Use the actual
+  // hardware sample rate since some browsers require it for microphone input.
+  class Input {
+    constructor(rate) {
+      this.rate = rate;
+      this.samples = new Float32Array(RATE);
+      this.clear();
+    }
+    clear() {
+      this.start = this.size = this.sum = this.count = this.phase = 0;
+    }
+    add(data) {
+      for (const sample of data) {
+        this.sum += sample;
+        this.count++;
+        this.phase += RATE;
+        while (this.phase >= this.rate) {
+          this.phase -= this.rate;
+          this.samples[(this.start + this.size) % RATE] = this.sum / this.count;
+          if (this.size === RATE) this.start = (this.start + 1) % RATE;
+          else this.size++;
+        }
+        if (this.phase < RATE) this.sum = this.count = 0;
+      }
+    }
+    take(frames) {
+      const bytes = new Uint8Array(4 + 2 * this.size + frames.reduce((n,f) => n + 4 + f.length, 0));
+      const view = new DataView(bytes.buffer);
+      bytes[0] = 1;
+      bytes[1] = frames.length;
+      view.setUint16(2, this.size);
+      let offset = 4;
+      for (let i = 0; i < this.size; i++) {
+        const value = this.samples[(this.start + i) % RATE];
+        view.setInt16(offset, Math.round(Math.max(-1, Math.min(1, value)) * 32767), true);
+        offset += 2;
+      }
+      this.size = this.start = 0;
+      for (const frame of frames) {
+        view.setUint32(offset, frame.length);
+        bytes.set(frame, offset + 4);
+        offset += 4 + frame.length;
+      }
+      return bytes;
+    }
+  }
+
+  function decode(bytes) {
+    const bad = () => { throw Error('Invalid relay call data.'); };
+    if (bytes.length < 4 || bytes[0] !== 1 || bytes[1] > 2) bad();
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const count = view.getUint16(2);
+    if (count > RATE || 4 + count * 2 > bytes.length) bad();
+    const audio = new Float32Array(count);
+    let offset = 4;
+    for (let i = 0; i < count; i++, offset += 2) audio[i] = view.getInt16(offset, true) / 32768;
+    const frames = [];
+    for (let n = 0; n < bytes[1]; n++) {
+      if (offset + 4 > bytes.length) bad();
+      const length = view.getUint32(offset);
+      offset += 4;
+      if (length < 4 || length > FRAME_LIMIT || offset + length > bytes.length ||
+          bytes[offset] !== 255 || bytes[offset + 1] !== 216 ||
+          bytes[offset + length - 2] !== 255 || bytes[offset + length - 1] !== 217) bad();
+      frames.push(bytes.subarray(offset, offset + length));
+      offset += length;
+    }
+    if (offset !== bytes.length) bad();
+    return { audio, frames };
+  }
+
+  class Media {
+    // Open in the user's click handler so playback also works after a long
+    // ring or a delayed switch from WebRTC. Do not connect any input yet.
+    static prepare() {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return null;
+      try {
+        const ctx = new Audio();
+        ctx.resume().catch(() => {});
+        return ctx;
+      } catch { return null; }
+    }
+
+    constructor({ $, relay, id, nonce, ctx, mic, connected, interrupted, failed, canSee, sharing }) {
+      if (!T.isNonce(id) || !T.isNonce(nonce) || !ctx) throw Error('Missing relay call details.');
+      this.$ = $;
+      this.io = new T.RelayIO();
+      this.io.room = id + '-' + nonce;
+      this.key = relay.session.key;
+      this.scope = relay.context + 'call/1/' + id + '/' + nonce + '/';
+      this.role = relay.role;
+      this.other = relay.other;
+      this.ctx = ctx;
+      this.mic = mic;
+      this.connected = connected;
+      this.interrupted = interrupted;
+      this.failed = failed;
+      this.canSee = canSee;
+      this.sharing = sharing;
+      this.input = new Input(ctx.sampleRate);
+      this.frames = [];
+      this.pictureTimers = new Set();
+      this.next = 0;
+      this.epoch = 0;
+    }
+
+    async start() {
+      const ctx = this.ctx;
+      if (ctx.audioWorklet && window.AudioWorkletNode) {
+        const url = URL.createObjectURL(new Blob([processor], { type: 'text/javascript' }));
+        try {
+          await ctx.audioWorklet.addModule(url);
+          if (this.io.closed) return;
+          this.node = new window.AudioWorkletNode(ctx, 'low-input', { channelCount: 1, channelCountMode: 'explicit' });
+          this.node.port.onmessage = event => this.collect(event.data);
+          this.node.onprocessorerror = () => this.fail();
+        } catch { /* Older browsers can use the main thread audio callback. */ }
+        finally { URL.revokeObjectURL(url); }
+      }
+      if (this.io.closed) return;
+      if (!this.node) {
+        this.node = ctx.createScriptProcessor(2048, 1, 1);
+        this.node.onaudioprocess = event => this.collect(event.inputBuffer.getChannelData(0));
+      }
+      this.source = ctx.createMediaStreamSource(new MediaStream([this.mic]));
+      this.source.connect(this.node);
+      this.node.connect(ctx.destination);
+      const enable = this.$('enableAudio');
+      ctx.onstatechange = () => { enable.hidden = this.io.closed || ctx.state === 'running'; };
+      ctx.onstatechange();
+      enable.onclick = () => ctx.resume().catch(() => this.fail());
+      this.capture();
+      this.ready = true;
+      this.stream();
+    }
+
+    fail() {
+      if (!this.io.closed) this.failed();
+    }
+
+    collect(samples) {
+      if (this.mic.enabled && !this.io.closed) this.input.add(samples);
+    }
+
+    resetVideo() {
+      this.frames.length = 0;
+    }
+
+    // A lost HTTP response can leave the two counters out of step. Both
+    // sides advance to fresh paths via the encrypted chat control channel.
+    // Old requests can then be cancelled without replaying microphone data.
+    restart() {
+      clearTimeout(this.sendTimer);
+      const old = this.io;
+      this.io = new T.RelayIO();
+      this.io.room = old.room;
+      this.epoch++;
+      old.close();
+      this.input.clear();
+      this.resetVideo();
+      if (this.ready) this.stream();
+    }
+
+    stream() {
+      this.tx = 0;
+      this.receive(this.io).catch(() => this.fail());
+      this.schedule(PERIOD);
+    }
+
+    async transfer(io, path, body) {
+      try {
+        return await io.transfer(path, body, MAX_PACKET, 10000);
+      } catch {
+        if (!io.closed) this.interrupted(this.epoch + 1);
+        return null;
+      }
+    }
+
+    async capture() {
+      const local = this.$('local');
+      const stream = local.srcObject;
+      try {
+        if (stream && !local.hidden && local.readyState >= 2 && local.videoWidth && local.videoHeight) {
+          const canvas = this.canvas ||= document.createElement('canvas');
+          const screen = this.sharing();
+          const scale = Math.min(1, (screen ? 800 : 480) / local.videoWidth, (screen ? 500 : 300) / local.videoHeight);
+          canvas.width = Math.max(1, Math.round(local.videoWidth * scale));
+          canvas.height = Math.max(1, Math.round(local.videoHeight * scale));
+          canvas.getContext('2d').drawImage(local, 0, 0, canvas.width, canvas.height);
+          const encode = quality => new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+          let jpeg = await encode(screen ? 0.63 : 0.5);
+          if (jpeg?.size > FRAME_LIMIT) jpeg = await encode(0.32);
+          if (jpeg && jpeg.size <= FRAME_LIMIT) {
+            const frame = new Uint8Array(await jpeg.arrayBuffer());
+            if (!this.io.closed && stream === local.srcObject && stream.getVideoTracks()[0]?.readyState === 'live') {
+              this.frames.push(frame);
+              if (this.frames.length > 2) this.frames.shift();
+            }
+          }
+        }
+      } catch { /* A video frame can disappear when changing tracks. Keep audio going. */ }
+      if (!this.io.closed) this.frameTimer = setTimeout(() => this.capture(), PERIOD / 2);
+    }
+
+    // Only one upload and one download at a time. If delivery slows down,
+    // discard old samples and frames instead of accumulating minutes of lag.
+    schedule(delay) {
+      this.sendTimer = setTimeout(() => this.send().catch(() => this.fail()), delay);
+    }
+
+    async send() {
+      const io = this.io;
+      const start = Date.now();
+      if (!this.mic.enabled) this.input.clear();
+      const path = 'media-' + this.role + '-' + this.epoch + '-' + this.tx++;
+      const plain = this.input.take(this.frames.splice(0));
+      const encrypted = await T.seal(this.key, this.scope + path, plain);
+      if (io.closed) return;
+      await this.transfer(io, path, encrypted);
+      if (!io.closed) this.schedule(Math.max(0, PERIOD - (Date.now() - start)));
+    }
+
+    async receive(io) {
+      let rx = 0;
+      while (!io.closed) {
+        const path = 'media-' + this.other + '-' + this.epoch + '-' + rx++;
+        const packet = await this.transfer(io, path);
+        if (!packet || io.closed) return;
+        const data = decode(await T.open(this.key, this.scope + path, packet));
+        if (io.closed) return;
+        this.play(data);
+        if (rx === 1) this.connected();
+      }
+    }
+
+    play({ audio, frames }) {
+      const ctx = this.ctx;
+      const now = ctx.currentTime;
+      if (this.next > now + 1) return;
+      if (this.next <= now) this.next = now + 0.12;
+      const delay = 1000 * (this.next - now);
+      const duration = audio.length ? audio.length / RATE : PERIOD / 1000;
+      if (audio.length && ctx.state === 'running') {
+        const buffer = ctx.createBuffer(1, audio.length, RATE);
+        buffer.getChannelData(0).set(audio);
+        const output = ctx.createBufferSource();
+        output.buffer = buffer;
+        output.connect(ctx.destination);
+        output.start(this.next);
+        this.next += duration;
+      }
+      if (!this.canSee()) return;
+      frames.forEach((frame, i) => {
+        if (this.pictureTimers.size >= 10) return;
+        const timer = setTimeout(() => {
+          this.pictureTimers.delete(timer);
+          if (!this.canSee() || this.io.closed) return;
+          const image = this.$('relayRemote');
+          if (this.picture) URL.revokeObjectURL(this.picture);
+          this.picture = URL.createObjectURL(new Blob([frame], { type: 'image/jpeg' }));
+          image.src = this.picture;
+          image.hidden = false;
+        }, delay + i * duration * 1000 / frames.length);
+        this.pictureTimers.add(timer);
+      });
+    }
+
+    hideVideo() {
+      for (const timer of this.pictureTimers) clearTimeout(timer);
+      this.pictureTimers.clear();
+      const image = this.$('relayRemote');
+      image.hidden = true;
+      image.removeAttribute('src');
+      if (this.picture) URL.revokeObjectURL(this.picture);
+      this.picture = null;
+    }
+
+    close() {
+      this.io.close();
+      clearTimeout(this.frameTimer);
+      clearTimeout(this.sendTimer);
+      this.ctx.onstatechange = null;
+      this.$('enableAudio').onclick = null;
+      this.$('enableAudio').hidden = true;
+      this.source?.disconnect();
+      if (this.node?.port) this.node.port.close();
+      if (this.node) this.node.onaudioprocess = null;
+      this.node?.disconnect();
+      this.hideVideo();
+      this.input.clear();
+      this.frames.length = 0;
+    }
+  }
+  return Media;
+})();
+
+</script>
+<script>
+'use strict';
+
+function LowCalls({ $, signal, media, getRelay, config, report, note }) {
+  const T = LowTransport;
   let call = null;
+  const reasons = {
+    busy: 'Your friend is already in a call.',
+    declined: 'Call declined.',
+    unanswered: 'No answer. Try calling again.',
+    devices: 'Your friend could not open their microphone or camera.',
+    route: 'WebRTC could not connect. In Relay chat, both refresh Low and choose Relay for calls. For WebRTC only, check TURN in Settings.',
+    unsupported: 'Relay calls need Low 0.6 or newer on both sides. Refresh both tabs and check the call route.',
+    interrupted: 'The relay call was interrupted. Chat is still available. Try calling again.'
+  };
 
   function controls() {
     const active = call?.phase === 'active';
+    $('callRoute').hidden = !!call || !getRelay();
+    if (getRelay()) $('network').disabled = !!call;
+    $('callRoute').disabled = !!$('relayOnly').checked;
+    if ($('relayOnly').checked) $('callRoute').value = 'webrtc';
     $('voice').hidden = $('video').hidden = !!call;
     $('accept').hidden = call?.phase !== 'incoming';
     $('end').hidden = !call;
@@ -2294,19 +2647,25 @@ function LowCalls({ $, signal, media, config, report, note }) {
     $('stage').hidden = !call;
   }
 
-  function preview(track) {
+  function preview(c, track) {
+    c.pipe?.resetVideo();
     $('local').hidden = !track;
     $('local').srcObject = track ? new MediaStream([track]) : null;
+    if (track) $('local').play().catch(() => {});
   }
 
   function showRemote(c) {
     if (call !== c || c.phase !== 'active') return;
+    if (c.pipe) {
+      if (!c.video && !c.peerSharing) c.pipe.hideVideo();
+      return;
+    }
     const { audio, video } = c.link.remote;
     if (audio && c.playing !== audio) {
       c.playing = audio;
       $('sound').srcObject = new MediaStream([audio]);
       $('sound').play().catch(() => {
-        if (call !== c) return;
+        if (call !== c || c.pipe) return;
         $('sound').hidden = false;
         note('Press play to hear your friend.');
       });
@@ -2319,84 +2678,150 @@ function LowCalls({ $, signal, media, config, report, note }) {
     }
   }
 
-  function finish(notify = true) {
-    const c = call;
-    call = null;
-    if (c) {
-      clearTimeout(c.timer);
-      if (notify) signal({ id: c.id, action: 'end' }).catch(report);
-      c.screen?.stop();
-      c.stream?.getTracks().forEach(t => t.stop());
-      if (c.link) {
-        c.link.ontrack = () => {};
-        if (c.shared) {
-          // Keep the negotiated data connection for chat and later calls.
-          for (const kind of ['audio','video']) {
-            try { c.link.replace(kind, null).catch(() => {}); } catch { /* already closed */ }
-          }
-        } else {
-          c.link.close();
+  function releaseRTC(c) {
+    const link = c.link;
+    c.link = null;
+    if (link) {
+      link.ontrack = () => {};
+      if (c.shared) {
+        // Only detach senders. Direct chat still owns this connection.
+        for (const kind of ['audio','video']) {
+          try { link.replace(kind, null).catch(() => {}); } catch { /* already closed */ }
         }
+      } else {
+        link.pc.onconnectionstatechange = link.pc.oniceconnectionstatechange = null;
+        link.close();
       }
     }
-    for (const id of ['local','remote','sound']) {
+    for (const id of ['remote','sound']) {
       $(id).srcObject = null;
       $(id).hidden = true;
     }
-    $('state').textContent = '';
-    controls();
   }
 
-  function timeout(c, ms) {
+  function finish(notify = true, reason) {
+    const c = call;
+    if (!c) return;
+    call = null;
     clearTimeout(c.timer);
-    c.timer = setTimeout(() => {
-      if (call === c) {
-        finish();
-        note('Call timed out. If the network blocks calls, configure TURN in Settings.');
-      }
-    }, ms);
+    if (notify) signal({ id: c.id, action: 'end', reason }).catch(report);
+    c.screen?.stop();
+    c.stream?.getTracks().forEach(t => t.stop());
+    c.pipe?.close();
+    c.ctx?.close().catch(() => {});
+    releaseRTC(c);
+    preview(c, null);
+    $('state').textContent = '';
+    controls();
+    if (Object.hasOwn(reasons, reason)) note(reasons[reason], !['declined','busy','unanswered'].includes(reason));
+    else note('Call ended.');
+  }
+
+  function timeout(c, ms, expire) {
+    clearTimeout(c.timer);
+    c.timer = setTimeout(() => { if (call === c) expire(); }, ms);
+  }
+
+  function reconnect(c, epoch, announce) {
+    if (call !== c || !c.pipe || epoch !== c.pipe.epoch + 1) return;
+    const now = Date.now();
+    c.retries = (c.retries || []).filter(t => now - t < 30000);
+    if (c.retries.length >= 2) return finish(true, 'interrupted');
+    c.retries.push(now);
+    $('state').textContent = 'reconnecting via relay…';
+    timeout(c, 14000, () => finish(true, 'interrupted'));
+    if (announce) signal({ id: c.id, action: 'relay-retry', epoch }).catch(report);
+    c.pipe.restart();
+  }
+
+  function useRelay(c, announce = false) {
+    if (call !== c || c.pipe) return;
+    if (!c.nonce || !c.ctx || !getRelay()) return finish(true, 'route');
+    if (announce) signal({ id: c.id, action: 'relay-media' }).catch(report);
+    releaseRTC(c);
+    c.phase = 'active';
+    $('state').textContent = 'connecting via relay…';
+    timeout(c, 20000, () => finish(true, 'interrupted'));
+    const failed = () => { if (call === c) finish(true, 'interrupted'); };
+    try {
+      c.pipe = new LowRelayMedia({
+        $, relay: getRelay(), id: c.id, nonce: c.nonce, ctx: c.ctx, mic: c.mic,
+        sharing: () => !!c.screen, canSee: () => !!(c.video || c.peerSharing),
+        interrupted: epoch => reconnect(c, epoch, true),
+        failed, connected: () => {
+          if (call !== c) return;
+          clearTimeout(c.timer);
+          $('state').textContent = 'connected · relay';
+          note('Encrypted relay call · extra delay and fewer video frames');
+        }
+      });
+      controls();
+      c.pipe.start().catch(failed);
+    } catch { failed(); }
+  }
+
+  function routeLost(c) {
+    if (call !== c || c.pipe) return;
+    if (c.nonce) useRelay(c, true);
+    else finish(true, 'route');
   }
 
   function watch(c) {
     c.link.ontrack = () => showRemote(c);
-    // Internet mode already monitors this connection for chat.
-    if (!c.shared) c.link.pc.onconnectionstatechange = () => {
-      if (call !== c) return;
-      const state = c.link.pc.connectionState;
-      if (state === 'failed' || state === 'closed') {
-        finish();
-        note('Call lost. Check your network or try a TURN server.');
-      } else if (c.phase === 'active') {
-        $('state').textContent = state;
-        if (state === 'connected') clearTimeout(c.timer);
+    if (c.shared) return;
+    const pc = c.link.pc;
+    const update = () => {
+      if (call !== c || c.link?.pc !== pc || c.phase !== 'active') return;
+      const state = pc.connectionState;
+      if (state === 'failed' || state === 'closed' || pc.iceConnectionState === 'failed') {
+        routeLost(c);
+      } else if (state === 'connected') {
+        clearTimeout(c.timer);
+        $('state').textContent = 'connected';
+      } else if (state === 'disconnected') {
+        $('state').textContent = 'reconnecting…';
+        timeout(c, 6000, () => routeLost(c));
       }
     };
+    pc.onconnectionstatechange = pc.oniceconnectionstatechange = update;
   }
 
-  async function activate(c) {
-    if (call !== c) return;
+  async function activate(c, description) {
+    if (call !== c || c.pipe) return;
     c.phase = 'attaching';
-    await Promise.all([
-      c.link.replace('audio', c.mic),
-      c.link.replace('video', c.camera)
-    ]);
-    if (call !== c) return;
-    c.phase = 'active';
-    const connected = c.link.pc.connectionState === 'connected';
-    $('state').textContent = connected ? 'connected' : 'connecting…';
-    if (connected) clearTimeout(c.timer);
-    else timeout(c, 45000);
-    controls();
-    showRemote(c);
+    const link = c.link;
+    $('state').textContent = 'connecting…';
+    timeout(c, c.nonce ? 8000 : 45000, () => routeLost(c));
+    try {
+      if (!c.incoming && !c.shared) await link.setAnswer(description);
+      if (call !== c || c.link !== link) return;
+      await Promise.all([link.replace('audio', c.mic), link.replace('video', c.camera)]);
+      if (call !== c || c.link !== link) return;
+      c.phase = 'active';
+      if (link.pc.connectionState === 'connected') {
+        clearTimeout(c.timer);
+        $('state').textContent = 'connected';
+      } else if (!c.shared) link.pc.onconnectionstatechange();
+      controls();
+      showRemote(c);
+    } catch {
+      if (call === c && c.link === link) routeLost(c);
+    }
   }
 
   async function start(c) {
     call = c;
     c.phase = 'devices';
+    const relay = getRelay();
+    const route = $('relayOnly').checked ? 'webrtc' : $('callRoute').value;
+    const willing = relay && route !== 'webrtc' && (!c.incoming || c.canRelay);
+    const preferRelay = relay && (route === 'relay' || c.viaRelay);
     controls();
     $('state').textContent = 'requesting devices…';
-    timeout(c, 90000);
+    timeout(c, 90000, () => finish(true, 'unanswered'));
     try {
+      if (willing) c.ctx = LowRelayMedia.prepare();
+      if (preferRelay && !c.ctx) return finish(true, 'unsupported');
       if (!navigator.mediaDevices?.getUserMedia) throw Error('Microphone access requires a local, secure browser tab.');
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: c.video });
       if (call !== c) {
@@ -2406,63 +2831,101 @@ function LowCalls({ $, signal, media, config, report, note }) {
       c.stream = stream;
       c.mic = stream.getAudioTracks()[0];
       c.camera = stream.getVideoTracks()[0] || null;
-      preview(c.camera);
+      if (!c.mic || (c.video && !c.camera)) throw Error('Check microphone and camera permissions, then call again.');
+      c.mic.onended = () => {
+        if (call !== c) return;
+        finish(true, 'devices');
+        note('Microphone disconnected. Check the device and call again.', true);
+      };
+      preview(c, c.camera);
       const existing = media();
       c.shared = !!existing;
-      c.link = existing || new LowTransport.MediaLink(config());
-      watch(c);
-      $('state').textContent = 'finding route…';
-      const description = c.shared ? undefined : await c.link.local(c.offer);
+      let description;
+      let viaRelay = !!preferRelay;
+      if (!viaRelay) {
+        $('state').textContent = 'finding route…';
+        const settings = c.shared ? null : config();
+        try {
+          c.link = existing || new T.MediaLink(settings);
+          watch(c);
+          if (!c.shared) description = await c.link.local(c.offer, c.ctx ? 4000 : undefined);
+        } catch (e) {
+          if (call !== c) return;
+          if (!c.ctx) throw e;
+          releaseRTC(c);
+          viaRelay = true;
+        }
+      }
       if (call !== c) return;
       if (c.incoming) {
-        await signal({ id: c.id, action: 'answer', description });
-        await activate(c);
+        // A fresh answer nonce scopes the media paths to this accepted call.
+        if (c.ctx) c.nonce = crypto.randomUUID();
+        c.phase = 'answering';
+        await signal({ id: c.id, action: 'answer', description, viaRelay, relayNonce: c.nonce });
+        if (viaRelay || c.switchRequested) useRelay(c);
+        else await activate(c);
       } else {
+        c.viaRelay = viaRelay;
         c.phase = 'ringing';
-        $('state').textContent = 'calling…';
-        timeout(c, 90000);
-        await signal({ id: c.id, action: 'offer', video: c.video, description });
+        $('state').textContent = viaRelay ? 'calling via relay…' : 'calling…';
+        timeout(c, 90000, () => finish(true, 'unanswered'));
+        await signal({ id: c.id, action: 'offer', video: c.video, description, viaRelay, relayMedia: c.ctx ? 1 : 0 });
       }
     } catch (e) {
-      if (call === c) {
-        finish();
-        report(e);
-      }
+      if (call !== c) return;
+      finish(true, c.stream ? 'route' : 'devices');
+      if (e.name === 'NotAllowedError') note('Allow the microphone' + (c.video ? ' and camera' : '') + ' in your browser, then call again.', true);
+      else report(e);
     }
   }
 
-  async function handle(message) {
+  function handle(message) {
     const { action, id, description } = message;
-    if (typeof id !== 'string' || id.length !== 36) return;
+    if (typeof id !== 'string' || !T.isNonce(id)) return;
     if (action === 'offer') {
-      if (call || (!media() && description?.type !== 'offer')) {
-        // Simultaneous callers must both resume receiving before the other
-        // side's HTTPS rejection can finish sending.
-        signal({ id, action: 'end' }).catch(report);
+      const viaRelay = message.viaRelay === true;
+      const canRelay = !!getRelay() && message.relayMedia === 1;
+      const unsupported = viaRelay && (!canRelay || $('relayOnly').checked || $('callRoute').value === 'webrtc');
+      if (call || unsupported || (!viaRelay && !media() && description?.type !== 'offer')) {
+        // Don't await a reply inside a relay read. Both callers may be busy.
+        signal({ id, action: 'end', reason: call ? 'busy' : 'unsupported' }).catch(report);
         return;
       }
-      call = { id, video: message.video === true, offer: description, phase: 'incoming', incoming: true };
-      $('state').textContent = 'Incoming ' + (call.video ? 'video' : 'voice') + ' call';
-      timeout(call, 90000);
+      call = { id, video: message.video === true, offer: description, phase: 'incoming',
+        incoming: true, viaRelay, canRelay };
+      $('state').textContent = 'Incoming ' + (call.video ? 'video' : 'voice') + ' call' + (viaRelay ? ' · relay' : '');
+      timeout(call, 90000, () => finish(true, 'unanswered'));
       controls();
       return;
     }
     const c = call;
     if (!c || c.id !== id) return;
     if (action === 'end') {
-      finish(false);
+      const legacy = c.phase === 'ringing' && c.viaRelay ? 'unsupported' : undefined;
+      finish(false, typeof message.reason === 'string' ? message.reason : legacy);
     } else if (action === 'answer' && c.phase === 'ringing') {
-      try {
-        if (!c.shared) await c.link.setAnswer(description);
-        await activate(c);
-      } catch (e) {
-        if (call === c) finish();
-        report(e);
-      }
-    } else if (action === 'screen') {
-      c.peerSharing = !!message.sharing;
+      if (c.ctx && typeof message.relayNonce === 'string' && T.isNonce(message.relayNonce)) c.nonce = message.relayNonce;
+      if (message.viaRelay === true && c.nonce) useRelay(c);
+      else if (c.viaRelay || message.viaRelay) finish(true, 'unsupported');
+      else activate(c, description);
+    } else if (action === 'relay-media' && c.nonce && !c.pipe) {
+      if (c.phase === 'answering') c.switchRequested = true;
+      else if (['attaching','active'].includes(c.phase)) useRelay(c);
+    } else if (action === 'relay-retry') {
+      reconnect(c, message.epoch, false);
+    } else if (action === 'screen' && ['answering','attaching','active'].includes(c.phase)) {
+      c.peerSharing = message.sharing === true;
       showRemote(c);
     }
+  }
+
+  async function changeVideo(c, track) {
+    const link = c.link;
+    if (link) {
+      try { await link.replace('video', track); }
+      catch (e) { if (!c.pipe) throw e; }
+    }
+    if (call === c) preview(c, track);
   }
 
   async function switchScreen(c) {
@@ -2474,9 +2937,7 @@ function LowCalls({ $, signal, media, config, report, note }) {
         c.screen.stop();
         c.screen = null;
         if (c.camera) c.camera.enabled = true;
-        await c.link.replace('video', c.camera);
-        if (call !== c) return;
-        preview(c.camera);
+        await changeVideo(c, c.camera);
       } else {
         if (!navigator.mediaDevices?.getDisplayMedia) throw Error('Screen sharing is unavailable in this browser.');
         const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
@@ -2485,7 +2946,7 @@ function LowCalls({ $, signal, media, config, report, note }) {
           track.stop();
           return;
         }
-        try { await c.link.replace('video', track); }
+        try { await changeVideo(c, track); }
         catch (e) { track.stop(); throw e; }
         if (call !== c) {
           track.stop();
@@ -2494,9 +2955,8 @@ function LowCalls({ $, signal, media, config, report, note }) {
         c.screen = track;
         if (c.camera) c.camera.enabled = false;
         track.onended = () => { if (c.screen === track) switchScreen(c); };
-        preview(track);
       }
-      await signal({ id: c.id, action: 'screen', sharing: !!c.screen });
+      if (call === c) await signal({ id: c.id, action: 'screen', sharing: !!c.screen });
     } catch (e) {
       if (call === c) {
         if (c.screen) finish();
@@ -2517,15 +2977,16 @@ function LowCalls({ $, signal, media, config, report, note }) {
     };
   }
   $('accept').onclick = () => { if (call?.phase === 'incoming') start(call); };
-  $('end').onclick = () => finish();
+  $('end').onclick = () => finish(true, call?.phase === 'incoming' ? 'declined' : undefined);
   $('mute').onclick = () => {
     if (!call?.mic) return;
     call.mic.enabled = !call.mic.enabled;
+    call.pipe?.input.clear();
     controls();
   };
   $('share').onclick = () => { if (call) switchScreen(call); };
   controls();
-  return { handle, finish, busy: () => !!call };
+  return { handle, finish, busy: () => !!call, refresh: controls };
 }
 
 </script>
@@ -2576,7 +3037,7 @@ function LowCalls({ $, signal, media, config, report, note }) {
 
   function showPrivacy() {
     if (['relay','code','joining','reconnect','requested'].includes(step)) {
-      $('privacy').textContent = 'Creating or joining contacts ppng.io. It sees IPs, timing and sizes. Low encrypts messages and files in your browser. Calls use WebRTC, may reveal your IP to your friend and may need TURN.';
+      $('privacy').textContent = 'Creating or joining contacts ppng.io. It sees IPs, timing and sizes. Low encrypts messages, files and relay calls in your browser. Auto tries WebRTC first, which can reveal your IP to your friend. Choose Relay for calls to skip WebRTC.';
       return;
     }
     const isLan = mode?.startsWith('lan-');
@@ -2587,7 +3048,13 @@ function LowCalls({ $, signal, media, config, report, note }) {
     $('privacy').textContent = isLan ? 'LAN mode keeps discovery on your local network.'
       : mode === 'internet' ? routes : 'The Low relay handles encrypted chat and call setup. For calls, ' + routes;
   }
-  for (const id of ['stun','relayOnly']) $(id).onchange = showPrivacy;
+  $('stun').onchange = showPrivacy;
+  $('relayOnly').onchange = () => {
+    if (!$('relayOnly').checked) $('callRoute').value = 'auto';
+    calls.refresh();
+    showPrivacy();
+    if (online && link instanceof T.WebRelay) routeHint();
+  };
 
   function guide(title, text, label) {
     $('heading').textContent = title;
@@ -2708,7 +3175,8 @@ function LowCalls({ $, signal, media, config, report, note }) {
   }
   const signal = value => send('signal', enc.encode(JSON.stringify(value)));
   const calls = LowCalls({
-    $, signal, media: () => link?.media, config, note, report
+    $, signal, media: () => link?.media, getRelay: () => link instanceof T.WebRelay ? link : null,
+    config, note, report
   });
   const home = LowHome({
     $, note, report, signal, enter, showSettings, signOut,
@@ -2718,14 +3186,21 @@ function LowCalls({ $, signal, media, config, report, note }) {
       beginRelay(saved ? saved.role === 'host' : host, saved, entries, code, peer)
   });
 
+  function routeHint() {
+    if ($('callRoute').value === 'relay') note('Encrypted relay calls via ppng.io · skips WebRTC · extra delay and fewer video frames');
+    else if ($('callRoute').value === 'webrtc') note('WebRTC only · calls may require TURN. HTTPS fallback is off.');
+    else note('Auto tries WebRTC first. Choose Relay to skip direct calls and avoid sharing your IP with your friend.');
+  }
+  $('callRoute').onchange = routeHint;
+
   function accepted() {
     clearTimeout(connectTimer);
     status(true, 'connected');
     if ($('chat').hidden) showChat();
     home.connected(session.role);
-    note(link instanceof T.WebRelay
-      ? 'Encrypted relay chat · calls use WebRTC and may need TURN'
-      : 'Encrypted session ready');
+    calls.refresh();
+    if (link instanceof T.WebRelay) routeHint();
+    else note('Encrypted session ready');
   }
 
   function connection(up) {

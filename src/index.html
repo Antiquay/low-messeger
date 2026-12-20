@@ -4,12 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Low 0.5 / private terminal</title>
+  <title>Low 0.6 / private terminal</title>
   <link rel="stylesheet" href="/low.css">
   <script defer src="/transport.js"></script>
   <script defer src="/storage.js"></script>
   <script defer src="/requests.js"></script>
   <script defer src="/home.js"></script>
+  <script defer src="/relay-media.js"></script>
   <script defer src="/calls.js"></script>
   <script defer src="/app.js"></script>
 </head>
@@ -224,7 +225,13 @@
     <nav>
       <button id="voice">/voice</button>
       <button id="video">/video</button>
+      <select id="callRoute" aria-label="Call route" title="Auto switches to the encrypted HTTPS relay when WebRTC fails. Relay skips direct calls and may add delay." hidden>
+        <option value="auto">Calls · Auto</option>
+        <option value="relay">Calls · Relay</option>
+        <option value="webrtc">WebRTC only</option>
+      </select>
       <button hidden id="accept" class="primary">accept</button>
+      <button hidden id="enableAudio" class="primary">enable audio</button>
       <button hidden id="share">/share</button>
       <button hidden id="mute">mute</button>
       <button hidden id="end">end</button>
@@ -233,6 +240,7 @@
     </nav>
     <div id="stage" hidden>
       <video id="remote" autoplay muted playsinline controls hidden></video>
+      <img id="relayRemote" alt="Friend’s live video" hidden>
       <video id="local" autoplay playsinline muted hidden></video>
       <audio id="sound" autoplay controls hidden></audio>
     </div>
@@ -249,7 +257,7 @@
   </div>
   <footer>
     <span id="notice" role="status">Loading Low…</span>
-    <span id="version">v0.5 · 1:1</span>
+    <span id="version">v0.6 · 1:1</span>
   </footer>
 </main>
 </body>

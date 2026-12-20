@@ -53,7 +53,7 @@ async function checkFlow(sources, log) {
       for (const t of this.transceivers) this.ontrack({ track: t.receiver.track });
       if (type === 'answer') {
         for (const pc of [this,this.other]) {
-          pc.connectionState = this.other.blocked ? 'failed' : 'connected';
+          pc.connectionState = this.other.stalled ? 'connecting' : this.other.blocked ? 'failed' : 'connected';
           pc.onconnectionstatechange();
           if (this.other.blocked) continue;
           for (const ch of pc.channels) {
@@ -78,6 +78,7 @@ async function checkFlow(sources, log) {
     const BlobType = globalThis.Blob || class {
       constructor([data], { type }) { this.bytes = data.slice(); this.type = type; }
       async arrayBuffer() { return this.bytes.buffer; }
+      async text() { return String(this.bytes); }
     };
     function track(kind) {
       const t = { kind, enabled: true, readyState: 'live', stop() { this.readyState = 'ended'; } };
@@ -104,12 +105,18 @@ async function checkFlow(sources, log) {
         get firstChild() { return this.children[0]; },
         getContext() { return { fillRect() {}, drawImage() {} }; },
         toDataURL() { return 'data:image/jpeg;base64,/9j/2Q=='; },
-        setAttribute() {}, focus() {}, async play() {}
+        toBlob(cb, type) {
+          const bytes = Uint8Array.of(255,216,255,1,2,3,255,217);
+          cb({ size: bytes.length, type, arrayBuffer: async () => bytes.buffer });
+        },
+        setAttribute() {}, removeAttribute(name) { delete this[name]; }, focus() {}, async play() {}
       };
     }
     const $ = id => (elements[id] ??= element());
     for (const id of ['account','authForm','setup','chat','reader','prefs','storageOff','requestView','workspace','backActive']) $(id).hidden = true;
     $('stun').value = 'stun:stun.example.org:3478';
+    $('callRoute').value = 'auto';
+    for (const id of ['local','remote','sound','enableAudio','relayRemote']) $(id).hidden = true;
     const document = { body: element(), getElementById: $, createElement: element };
     const window = { ...storage, crypto, confirm: () => true,
       location: { protocol: protocol || (request ? 'http:' : 'file:'), reload() { window.reloaded = true; } },
@@ -118,6 +125,7 @@ async function checkFlow(sources, log) {
       window, document, navigator: { mediaDevices }, crypto, RTCPeerConnection: Peer,
       location: window.location, createImageBitmap: async () => ({ width: 120, height: 140, close() {} }),
       MediaStream: Stream, TextEncoder, TextDecoder, btoa, atob,
+      setTimeout: (callback, ms) => setTimeout(callback, window.shortIce && ms === 8000 ? 50 : ms),
       Blob: BlobType, URL: {
         createObjectURL(blob) { blobs.push(blob); return 'blob:mock-' + blobs.length; },
         revokeObjectURL() {}
@@ -126,6 +134,66 @@ async function checkFlow(sources, log) {
     };
     new Function(...Object.keys(bindings), sources.join('\n'))(...Object.values(bindings));
     return { $, window, storage, devices, blobs, close: window.pagehide, submit: () => $('pair').onsubmit({ preventDefault() {} }) };
+  }
+
+  // Supply opposite microphone levels and different device sample rates so
+  // an accidental local loopback or a rate conversion error is visible.
+  function syntheticAudio(instance, level, rate, worklet = false) {
+    const contexts = [];
+    Object.assign(instance.$('local'), { videoWidth: 640, videoHeight: 360, readyState: 2 });
+    if (worklet) instance.window.AudioWorkletNode = class {
+      constructor(ctx, name) {
+        check(name === 'low-input' && ctx.Processor, 'worklet missing');
+        this.ctx = ctx;
+        this.port = { close() { this.closed = true; } };
+        const processor = new ctx.Processor();
+        processor.port = { postMessage: block => this.port.onmessage({ data: block.slice() }) };
+        ctx.pulse = () => {
+          for (let i = 0; i < 48; i++) processor.process([[new Float32Array(128).fill(level)]]);
+        };
+      }
+      connect() { this.ctx.pulse(); }
+      disconnect() { this.ctx.stopped = this.port.closed; }
+    };
+    instance.window.AudioContext = class {
+      constructor() {
+        this.sampleRate = rate;
+        this.state = 'running';
+        this.opened = Date.now();
+        this.heard = [];
+        if (worklet) this.audioWorklet = { addModule: async url => {
+          const blob = instance.blobs[Number(url.split('-').at(-1)) - 1];
+          const load = new Function('AudioWorkletProcessor','registerProcessor', await blob.text());
+          load(class {}, (name, Processor) => { if (name === 'low-input') this.Processor = Processor; });
+        } };
+        contexts.push(this);
+      }
+      get currentTime() { return (Date.now() - this.opened) / 1000; }
+      async resume() { this.state = 'running'; this.onstatechange?.(); }
+      async close() { this.state = 'closed'; }
+      createMediaStreamSource(stream) {
+        check(stream.getAudioTracks().length === 1, 'no input track');
+        return { connect() {}, disconnect() {} };
+      }
+      createScriptProcessor() {
+        check(!worklet, 'unexpected worklet fallback');
+        const node = { connect: () => this.pulse(), disconnect: () => { this.stopped = true; } };
+        this.pulse = () => node.onaudioprocess({ inputBuffer: {
+          getChannelData: () => new Float32Array(rate / 10).fill(level)
+        } });
+        return node;
+      }
+      createBuffer(channels, count, sampleRate) {
+        check(channels === 1 && sampleRate === 16000, 'incorrect playback format');
+        const pcm = new Float32Array(count);
+        return { getChannelData: () => pcm };
+      }
+      createBufferSource() {
+        const output = { connect() {}, start: () => this.heard.push(output.buffer.getChannelData(0)) };
+        return output;
+      }
+    };
+    return contexts;
   }
   const submit = form => form.onsubmit({ preventDefault() {} });
   const password = 'Test-only example passphrase';
@@ -205,7 +273,7 @@ async function checkFlow(sources, log) {
   // Match a single POST to a single GET, independent of which arrives first.
   const posts = [];
   const waiting = new Map();
-  let corrupt = false;
+  let corrupt = false, corruptMedia = false, dropMedia = false;
   const response = bytes => ({
     ok: true, body: { getReader() {
       let i = 0;
@@ -226,6 +294,11 @@ async function checkFlow(sources, log) {
       opts.referrerPolicy === 'no-referrer', 'relay request leaks browser context');
     const req = { resolve, ...opts };
     if (opts.method === 'POST') posts.push({ url, body: opts.body });
+    if (dropMedia && opts.method === 'POST' && url.includes('-media-')) {
+      dropMedia = false;
+      reject(Error('Lost upload'));
+      return;
+    }
     const first = waiting.get(url);
     if (!first) {
       waiting.set(url, req);
@@ -240,7 +313,7 @@ async function checkFlow(sources, log) {
     waiting.delete(url);
     const [post,get] = first.body ? [first,req] : [req,first];
     const packet = post.body.slice();
-    if (corrupt) packet[packet.length - 1] ^= 1;
+    if (corrupt || (corruptMedia && url.includes('-media-'))) packet[packet.length - 1] ^= 1;
     get.resolve(response(packet));
     post.resolve(response(new TextEncoder().encode('[INFO] Sent successfully!')));
   });
@@ -312,6 +385,104 @@ async function checkFlow(sources, log) {
     check(!a('send').disabled && !b('send').disabled, 'failed WebRTC call broke relay chat');
     check([...alpha.devices,...beta.devices].every(t => t.readyState === 'ended'), 'device active after failed call');
     log('Photo and video bytes, separate WebRTC call failure and device cleanup');
+    const soundA = syntheticAudio(alpha, 0.25, 48000, true);
+    const soundB = syntheticAudio(beta, -0.5, 44100);
+    const mediaPosts = () => posts.filter(p => p.url.includes('-media-'));
+    const relayUp = () => [a,b].every(el => el('state').textContent === 'connected · relay');
+    const stopped = () => !a('voice').hidden && !b('voice').hidden;
+    function checkStopped() {
+      check(stopped() && !a('send').disabled && !b('send').disabled, 'call damaged chat');
+      check([...alpha.devices,...beta.devices].every(t => t.readyState === 'ended'), 'devices still active');
+      check([...soundA,...soundB].every(c => c.state === 'closed' && (!c.pulse || c.stopped)), 'audio leaked');
+      check([a,b].every(el => el('relayRemote').hidden && !el('relayRemote').src), 'last video frame retained');
+      check(![...waiting.keys()].some(path => path.includes('-media-')), 'media request still pending');
+    }
+    check(!a('callRoute').hidden && !b('callRoute').hidden, 'HTTPS call route selector missing');
+    a('video').onclick();
+    await until(() => !b('accept').hidden, 'relay-capable call');
+    check(!soundB.length && !mediaPosts().length, 'media before acceptance');
+    b('accept').onclick();
+    await until(() => !a('mute').hidden && !b('mute').hidden, 'WebRTC connected');
+    check(!mediaPosts().length, 'relay in use on a working WebRTC call');
+    peers.at(-1).connectionState = 'failed';
+    peers.at(-1).onconnectionstatechange();
+    await until(relayUp, 'both sides switching to HTTPS after a failed route');
+    await until(() => !a('relayRemote').hidden && !b('relayRemote').hidden, 'two-way relay camera');
+    for (const [contexts, expected, length] of [[soundA,-0.5,1600],[soundB,0.25,2048]]) {
+      const pcm = contexts.at(-1).heard[0];
+      check(pcm?.length === length && pcm.every(x => Math.abs(x - expected) < 0.001), 'incorrect remote audio');
+    }
+    check(mediaPosts().every(p => !p.url.includes(secret) && p.body.length > 28 &&
+      !p.body.some((_,i) => [255,216,255,1,2,3,255,217].every((v,k) => p.body[i+k] === v))), 'plaintext call data');
+    a('mute').onclick();
+    soundA.at(-1).pulse();
+    const uploads = mediaPosts().length;
+    await until(() => mediaPosts().length >= uploads + 4, 'muted call still live');
+    check(soundB.at(-1).heard.length === 1, 'muted microphone delivered audio');
+    a('mute').onclick();
+    soundA.at(-1).pulse();
+    await until(() => soundB.at(-1).heard.length === 2, 'unmute');
+    const devices = alpha.devices.length + beta.devices.length;
+    dropMedia = true;
+    await until(() => !dropMedia && relayUp() && mediaPosts().some(p => /-media-(host|guest)-1-/.test(p.url)),
+      'recovery after a lost media transfer');
+    soundB.at(-1).pulse();
+    await until(() => soundA.at(-1).heard.length === 2, 'audio resumed on new paths');
+    check(alpha.devices.length + beta.devices.length === devices, 'recovery reopened devices');
+    b('end').onclick();
+    await until(stopped, 'relay video hangup');
+    checkStopped();
+    log('WebRTC failure switched to encrypted relay video, resampled voice, mute, recovery and hangup');
+
+    a('callRoute').value = 'relay';
+    const peerCount = peers.length, beforeDecline = mediaPosts().length;
+    a('voice').onclick();
+    await until(() => !b('accept').hidden, 'relay call decline');
+    b('end').onclick();
+    await until(stopped, 'relay call declined');
+    check(mediaPosts().length === beforeDecline && soundB.length === 1, 'declined call collected media');
+    checkStopped();
+    b('relayOnly').checked = true;
+    b('relayOnly').onchange();
+    a('voice').onclick();
+    await until(() => !a('voice').hidden && a('notice').textContent.includes('0.6'), 'TURN-only rejection');
+    check(b('accept').hidden && soundB.length === 1 && mediaPosts().length === beforeDecline,
+      'relay call bypassed TURN-only policy');
+    b('relayOnly').checked = false;
+    b('relayOnly').onchange();
+    checkStopped();
+    a('voice').onclick();
+    await until(() => !b('accept').hidden, 'relay-only call');
+    b('accept').onclick();
+    await until(relayUp, 'relay-only voice call');
+    check(peers.length === peerCount && a('relayRemote').hidden && b('relayRemote').hidden,
+      'relay-only voice call used WebRTC or opened video');
+    b('share').onclick();
+    await until(() => !a('relayRemote').hidden && !b('share').disabled, 'voice call screen sharing over relay');
+    b('share').onclick();
+    await until(() => a('relayRemote').hidden && !b('share').disabled, 'stop relay screen share');
+    a('end').onclick();
+    await until(stopped, 'voice hangup');
+    checkStopped();
+    log('Relay-only calls skipped WebRTC, respected decline and supported voice and screen sharing');
+
+    a('callRoute').value = 'auto';
+    alpha.window.shortIce = true;
+    a('voice').onclick();
+    await until(() => !b('accept').hidden, 'stalled ICE offer');
+    b('accept').onclick();
+    await until(() => peers.length === peerCount + 2, 'answering peer');
+    peers.at(-1).stalled = true;
+    await until(relayUp, 'connecting timeout switched to relay');
+    corruptMedia = true;
+    await until(stopped, 'damaged media rejected');
+    corruptMedia = false;
+    alpha.window.shortIce = false;
+    checkStopped();
+    check([a,b].some(el => el('notice').textContent.includes('interrupted')), 'missing failure reason');
+    check(new Set(mediaPosts().map(p => p.url)).size === mediaPosts().length, 'reused media path');
+    check(a('log').children.length === 4 && b('log').children.length === 4, 'live media entered chat history');
+    log('Stalled connection recovered, altered relay media ended only the call and left no saved media');
     const before = b('log').children.length;
     corrupt = true;
     a('msg').value = 'damaged message';

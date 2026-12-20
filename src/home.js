@@ -172,7 +172,7 @@ function LowHome({ $, note, report, signal, enter, resume, pair, showSettings, s
     editing.set(me.photo, me.name);
     $('staySignedIn').checked = remembered;
     $('allowRequests').checked = !!me.requests;
-    $('version').textContent = 'v0.5 · ' + (me.history ? 'local history' : 'history off');
+    $('version').textContent = 'v0.6 · ' + (me.history ? 'local history' : 'history off');
   }
 
   async function loadFriends() {

@@ -2,6 +2,83 @@
 
 const log = msg => { document.getElementById('result').textContent += msg + '\n'; };
 const run = document.getElementById('run');
+const callTest = document.getElementById('callTest');
+
+async function relayCall(live) {
+  const T = LowTransport;
+  const id = crypto.randomUUID(), nonce = crypto.randomUUID();
+  const pending = new Map(), peers = [], contexts = [], tracks = [];
+  let failed;
+  const interrupt = () => { failed = Error('Relay media interrupted.'); };
+  // Keep the normal checks local. The separate opt-in check uses the exact
+  // production fetch, encryption and playback paths on the public relay.
+  const offline = (path, body) => new Promise(resolve => {
+    const first = pending.get(path);
+    if (!first) return pending.set(path, { resolve, body });
+    pending.delete(path);
+    first.resolve(body);
+    resolve(first.body);
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = 160;
+  canvas.height = 90;
+  const paint = canvas.getContext('2d');
+  const timer = setInterval(() => {
+    paint.fillStyle = '#294039';
+    paint.fillRect(0, 0, canvas.width, canvas.height);
+    paint.fillStyle = '#78efab';
+    paint.fillText('Low ' + Date.now(), 8, 41);
+  }, 50);
+  try {
+    const video = canvas.captureStream(10);
+    tracks.push(...video.getTracks());
+    contexts.push(LowRelayMedia.prepare(), LowRelayMedia.prepare());
+    if (contexts.some(ctx => !ctx)) throw Error('Web Audio unavailable.');
+    const key = await T.importKey(T.generateKey());
+    for (const [i,role] of ['host','guest'].entries()) {
+      const ctx = contexts[i];
+      const input = ctx.createMediaStreamDestination();
+      const silent = ctx.createConstantSource();
+      silent.offset.value = 0;
+      silent.connect(input);
+      silent.start();
+      const mic = input.stream.getAudioTracks()[0];
+      tracks.push(mic);
+      const local = document.createElement('video');
+      local.muted = local.playsInline = true;
+      local.srcObject = video;
+      const elements = { local, enableAudio: document.createElement('button'), relayRemote: new Image() };
+      const relay = { role, other: role === 'host' ? 'guest' : 'host', session: { key }, context: 'test/' };
+      const pipe = new LowRelayMedia({
+        $: name => elements[name], relay, id, nonce, ctx, mic, connected() {},
+        canSee: () => true, sharing: () => false, interrupted: interrupt, failed: interrupt
+      });
+      if (!live) pipe.io.transfer = offline;
+      peers.push({ pipe, elements });
+    }
+    await Promise.all(peers.map(async ({ pipe, elements }) => {
+      await elements.local.play();
+      await pipe.start();
+    }));
+    const deadline = Date.now() + 15000;
+    while (!peers.every(({ pipe, elements }) => pipe.next > 0 && elements.relayRemote.naturalWidth === 160)) {
+      if (failed) throw failed;
+      if (Date.now() > deadline) throw Error('Relay did not play audio and video in both directions.');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    log('Two-way encrypted relay call passed with Web Audio and canvas video' +
+      (live ? ' through ppng.io.' : ' in memory.'));
+  } finally {
+    clearInterval(timer);
+    for (const { pipe, elements } of peers) {
+      pipe.close();
+      elements.local.srcObject = null;
+    }
+    for (const track of tracks) track.stop();
+    for (const ctx of contexts) await ctx?.close();
+    pending.clear();
+  }
+}
 
 async function loopback() {
   const T = LowTransport;
@@ -78,8 +155,16 @@ async function loopback() {
 }
 
 const relayTest = document.getElementById('relayTest');
+callTest.onclick = async () => {
+  run.disabled = relayTest.disabled = callTest.disabled = true;
+  document.getElementById('result').textContent = '';
+  log('Sending synthetic call packets through ppng.io…');
+  try { await relayCall(true); }
+  catch (e) { log('FAILED / ' + e.message); }
+  finally { run.disabled = relayTest.disabled = callTest.disabled = false; }
+};
 relayTest.onclick = async () => {
-  run.disabled = relayTest.disabled = true;
+  run.disabled = relayTest.disabled = callTest.disabled = true;
   document.getElementById('result').textContent = '';
   log('Testing the public HTTPS relay…');
   const T = LowTransport;
@@ -119,14 +204,15 @@ relayTest.onclick = async () => {
     clearTimeout(timer);
     a.link.close();
     b.link.close();
-    run.disabled = relayTest.disabled = false;
+    run.disabled = relayTest.disabled = callTest.disabled = false;
   }
 };
 
 run.onclick = async () => {
-  run.disabled = relayTest.disabled = true;
+  run.disabled = relayTest.disabled = callTest.disabled = true;
   document.getElementById('result').textContent = '';
   try {
+    await relayCall(false);
     await checkTransport(LowTransport, log);
     await checkAccounts(LowStorage, log);
     await loopback();
@@ -134,6 +220,6 @@ run.onclick = async () => {
   } catch (e) {
     log('FAILED / ' + e.message);
   } finally {
-    run.disabled = relayTest.disabled = false;
+    run.disabled = relayTest.disabled = callTest.disabled = false;
   }
 };
