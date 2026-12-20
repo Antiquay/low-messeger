@@ -42,9 +42,15 @@ async function checkFlow(sources, log) {
     async createAnswer() { return { type: 'answer' }; }
     async setLocalDescription({ type }) {
       this.localDescription = { type, sdp: 'v=0\r\na=candidate:1 1 udp 7 203.0.113.1 10001 typ srflx\r\n' };
+      if (Peer.noCandidates) {
+        this.localDescription.sdp = 'v=0\r\n';
+        Peer.noCandidates = false;
+      }
     }
     async setRemoteDescription({ type }) {
       if (type === 'offer') {
+        this.stalled = Peer.stallNextAnswer;
+        Peer.stallNextAnswer = false;
         this.other = peers.at(-2);
         this.other.other = this;
         this.addTransceiver('audio');
@@ -470,10 +476,10 @@ async function checkFlow(sources, log) {
     alpha.window.shortIce = true;
     a('voice').onclick();
     await until(() => !b('accept').hidden, 'stalled ICE offer');
+    Peer.stallNextAnswer = true;
     b('accept').onclick();
-    await until(() => peers.length === peerCount + 2, 'answering peer');
-    peers.at(-1).stalled = true;
     await until(relayUp, 'connecting timeout switched to relay');
+    check(peers.length === peerCount + 2 && peers.at(-1).stalled, 'stalled route was never attempted');
     corruptMedia = true;
     await until(stopped, 'damaged media rejected');
     corruptMedia = false;
@@ -483,6 +489,19 @@ async function checkFlow(sources, log) {
     check(new Set(mediaPosts().map(p => p.url)).size === mediaPosts().length, 'reused media path');
     check(a('log').children.length === 4 && b('log').children.length === 4, 'live media entered chat history');
     log('Stalled connection recovered, altered relay media ended only the call and left no saved media');
+    Peer.noCandidates = true;
+    b('video').onclick();
+    await until(() => !a('accept').hidden && a('state').textContent.includes('relay'), 'no-candidate relay offer');
+    a('accept').onclick();
+    await until(relayUp, 'no-candidate video call on a new path');
+    await until(() => !a('relayRemote').hidden && !b('relayRemote').hidden, 'camera after media error');
+    const activeMic = beta.devices.filter(t => t.kind === 'audio').at(-1);
+    activeMic.stop();
+    activeMic.onended();
+    await until(stopped, 'microphone removed');
+    checkStopped();
+    check(b('notice').textContent.includes('Microphone disconnected'), 'missing device error');
+    log('Fresh relay video after ICE returned no candidates and safe microphone removal');
     const before = b('log').children.length;
     corrupt = true;
     a('msg').value = 'damaged message';
