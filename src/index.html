@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Low / private terminal</title>
+  <link rel="stylesheet" href="/low.css">
+  <script defer src="/transport.js"></script>
+  <script defer src="/calls.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><b>&gt;_</b> Low</div>
+    <span id="mode">starting</span>
+    <span id="status" role="status">○ offline</span>
+    <button id="settings" aria-expanded="false" aria-controls="prefs">[ settings ]</button>
+  </header>
+  <aside id="prefs" hidden>
+    <div class="row">
+      <label for="theme">theme</label>
+      <select id="theme"><option>mint</option><option>amber</option><option>ice</option><option>paper</option></select>
+      <button id="closePrefs">done</button>
+    </div>
+    <fieldset id="network">
+      <legend>WebRTC routing</legend>
+      <label for="stun">STUN address · optional</label>
+      <input id="stun" spellcheck="false" autocomplete="off" value="stun:stun.cloudflare.com:3478">
+      <label for="turn">TURN addresses · one per line</label>
+      <textarea id="turn" rows="2" spellcheck="false" placeholder="turns:turn.example.org:5349?transport=tcp"></textarea>
+      <div class="row">
+        <input id="turnUser" placeholder="TURN username" aria-label="TURN username" autocomplete="off">
+        <input id="turnPass" type="password" placeholder="TURN credential" aria-label="TURN credential" autocomplete="off">
+      </div>
+      <label><input id="relayOnly" type="checkbox"> Use TURN only</label>
+      <small>Use your provider’s temporary TURN credentials. Both people should enable TURN only to avoid direct routes. Changes apply to the next connection. Only your theme is saved.</small>
+    </fieldset>
+  </aside>
+
+  <section id="setup" hidden>
+    <div class="row"><b id="step">01 / Internet</b><button id="reset" hidden>start over</button></div>
+    <h1 id="heading">Connect with a friend</h1>
+    <p id="guide"></p>
+    <div id="choices" class="row">
+      <button id="create" class="primary">create invite ↗</button>
+      <button id="join">join with invite</button>
+      <a id="download" href="/Low.html" download="Low.html" hidden>save Low for a friend</a>
+    </div>
+    <form id="pair">
+      <div id="secret" hidden>
+        <label for="key">Private key</label>
+        <div class="row">
+          <input id="key" type="password" placeholder="64 hex digits" autocomplete="off" spellcheck="false" autocapitalize="off">
+          <button type="button" id="reveal">show</button>
+          <button type="button" id="copyKey" hidden>copy key</button>
+        </div>
+        <small id="keyHint">Keep the key separate from the invite. Share it through a trusted private channel.</small>
+      </div>
+      <div id="outgoing" hidden>
+        <label id="outLabel" for="output">Invite</label>
+        <textarea id="output" readonly rows="2" spellcheck="false"></textarea>
+        <div class="row">
+          <button type="button" id="copy">copy invite</button>
+          <button type="button" id="save">save .low file</button>
+        </div>
+      </div>
+      <div id="incoming" hidden>
+        <label id="inLabel" for="input">Friend’s invite</label>
+        <textarea id="input" rows="3" maxlength="262144" placeholder="Paste here or open a .low file" spellcheck="false" autocapitalize="off"></textarea>
+        <input type="file" id="openFile" hidden accept=".low,text/plain">
+        <button type="button" id="load">open .low file</button>
+      </div>
+      <button id="submit" class="primary" hidden>connect ↵</button>
+    </form>
+    <p id="privacy" class="hint"></p>
+    <div id="route" class="hint" role="status"></div>
+  </section>
+
+  <section id="chat" hidden>
+    <nav>
+      <button id="voice">/voice</button>
+      <button id="video">/video</button>
+      <button hidden id="accept" class="primary">accept</button>
+      <button hidden id="share">/share</button>
+      <button hidden id="mute">mute</button>
+      <button hidden id="end">end</button>
+      <span id="state" role="status"></span>
+      <button id="lock">disconnect</button>
+    </nav>
+    <div id="stage" hidden>
+      <video id="remote" autoplay muted playsinline controls hidden></video>
+      <video id="local" autoplay playsinline muted hidden></video>
+      <audio id="sound" autoplay controls hidden></audio>
+    </div>
+    <div id="log" role="log" aria-label="Conversation"></div>
+    <form id="compose" class="row">
+      <label for="msg">you $</label>
+      <input id="msg" autocomplete="off" maxlength="16000" placeholder="type a message…">
+      <input type="file" id="file" hidden accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/ogg">
+      <button type="button" id="attach">+ media</button>
+      <button id="send" class="primary">send ↵</button>
+    </form>
+  </section>
+  <footer>
+    <span id="notice" role="status">Loading Low…</span>
+    <span>1:1 · memory only</span>
+  </footer>
+</main>
+</body>
+</html>

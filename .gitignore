@@ -1,0 +1,7 @@
+/target/
+/low-source.zip
+/low-messeger.bundle
+/publish-low.sh
+*.low
+.env
+.env.*

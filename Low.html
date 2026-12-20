@@ -1,0 +1,1316 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Low / private terminal</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; img-src blob:; media-src blob:">
+  <style>* { box-sizing: border-box }
+body {
+  --bg: #0a100f; --panel: #101a18; --fg: #dcece4; --accent: #78efab; --line: #294039;
+  --dim: #9eb4ab; --error:#ff998b;
+  background: var(--bg); color: var(--fg); margin: 0;
+  font: 15px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+body[data-theme=amber] {
+  --bg: #171109; --panel: #221a10; --fg: #ffedce; --accent: #ffbe55; --line: #513e22; --dim: #c7ac82;
+}
+body[data-theme=ice] {
+  --bg: #0e1020; --panel: #181c33; --fg: #e4e6ff; --accent: #86ceff; --dim: #aaaed1; --line: #353c62;
+}
+body[data-theme=paper] {
+  --bg: #f4f2e9; --panel: #fffdf6; --fg: #232829; --accent: #006751; --line: #c9c7bc;
+  --dim: #575f61; --error: #973120;
+}
+[hidden] { display: none !important }
+main {
+  max-width: 1032px; margin: auto; height: 100vh; height: 100dvh;
+  padding: clamp(12px, 3vh, 32px) 3vw; display: flex; flex-direction: column; gap: 16px;
+}
+header, nav, .row, footer {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+header { border-bottom: 1px solid var(--line); padding-bottom: 14px }
+.brand { font-size: 24px; font-weight: bold; letter-spacing: -0.05em }
+#mode, #status, #state, small, .hint, footer { color: var(--dim); font-size: 13px }
+#mode { padding-left: 12px; border-left: 1px solid var(--line); margin-right: auto }
+#status[data-online=true], b, label, legend { color: var(--accent) }
+button, select, input, textarea {
+  font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
+  padding: 8px 11px; min-width: 0; border-radius: 2px;
+}
+button,select { cursor: pointer }
+a { color: var(--accent); font-size: 13px; text-underline-offset: 3px }
+button.primary { background: var(--accent); color: var(--bg); font-weight: bold; border-color: var(--accent) }
+button:hover:enabled, select { border-color: var(--accent) }
+button.primary:hover:enabled { opacity: 0.84 }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+button:disabled, input:disabled { opacity: .48; cursor: default }
+.row input { flex: 1 }
+textarea, #stun { display: block; width: 100%; margin: 6px 0; resize: vertical; overflow-wrap: anywhere }
+textarea { font-size: 13px }
+input[type=checkbox] { accent-color: var(--accent) }
+aside { padding: 16px; background: var(--panel); border: 1px solid var(--line); overflow: auto; flex-shrink: 0; max-height: 55vh }
+fieldset { margin: 12px 0 0; border: 1px solid var(--line); min-width: 0 }
+fieldset input:not([type=checkbox]), fieldset textarea { background: var(--bg) }
+fieldset label, small { display: block; margin-top: 8px }
+#setup { max-width: 710px; width: 100%; margin: auto; padding: 8px 4px; overflow: auto }
+h1 { font-size: clamp(21px, 4vw, 29px); line-height: 1.2; margin: 20px 0 10px; letter-spacing: -0.045em }
+p { margin: 8px 0 20px }
+#pair > div, #submit { margin-top: 16px }
+#privacy { margin: 24px 0 6px; border-top: 1px dashed var(--line); padding-top: 14px }
+#reset, #closePrefs, #lock { margin-left: auto }
+#chat { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 12px }
+#log { flex: 1; min-height: 50px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; border-left: 1px solid var(--line); padding: 0 12px }
+#log div { margin-bottom: 10px }
+#log img, video { max-width: 100%; max-height: 38vh; display: block; margin: 6px 0 }
+#stage { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap }
+#stage:has(> [hidden] + [hidden] + [hidden]) { display: none }
+#local { max-width: 20%; max-height: 14vh }
+#remote { max-width: 75% }
+#sound { max-height: 42px; max-width: 100% }
+footer { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 12px }
+#notice { flex: 1; overflow-wrap: anywhere }
+#notice[data-error=true] { color: var(--error) }
+@media (max-width: 600px) {
+  body { font-size: 14px }
+  main { gap: 10px }
+  header, nav, .row { gap: 6px }
+  button, select, input { padding: 7px }
+  #status { order: 4; width: 100% }
+  #compose input { min-width: 70px }
+  footer span + span { display: none }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><b>&gt;_</b> Low</div>
+    <span id="mode">starting</span>
+    <span id="status" role="status">○ offline</span>
+    <button id="settings" aria-expanded="false" aria-controls="prefs">[ settings ]</button>
+  </header>
+  <aside id="prefs" hidden>
+    <div class="row">
+      <label for="theme">theme</label>
+      <select id="theme"><option>mint</option><option>amber</option><option>ice</option><option>paper</option></select>
+      <button id="closePrefs">done</button>
+    </div>
+    <fieldset id="network">
+      <legend>WebRTC routing</legend>
+      <label for="stun">STUN address · optional</label>
+      <input id="stun" spellcheck="false" autocomplete="off" value="stun:stun.cloudflare.com:3478">
+      <label for="turn">TURN addresses · one per line</label>
+      <textarea id="turn" rows="2" spellcheck="false" placeholder="turns:turn.example.org:5349?transport=tcp"></textarea>
+      <div class="row">
+        <input id="turnUser" placeholder="TURN username" aria-label="TURN username" autocomplete="off">
+        <input id="turnPass" type="password" placeholder="TURN credential" aria-label="TURN credential" autocomplete="off">
+      </div>
+      <label><input id="relayOnly" type="checkbox"> Use TURN only</label>
+      <small>Use your provider’s temporary TURN credentials. Both people should enable TURN only to avoid direct routes. Changes apply to the next connection. Only your theme is saved.</small>
+    </fieldset>
+  </aside>
+
+  <section id="setup" hidden>
+    <div class="row"><b id="step">01 / Internet</b><button id="reset" hidden>start over</button></div>
+    <h1 id="heading">Connect with a friend</h1>
+    <p id="guide"></p>
+    <div id="choices" class="row">
+      <button id="create" class="primary">create invite ↗</button>
+      <button id="join">join with invite</button>
+      <a id="download" href="/Low.html" download="Low.html" hidden>save Low for a friend</a>
+    </div>
+    <form id="pair">
+      <div id="secret" hidden>
+        <label for="key">Private key</label>
+        <div class="row">
+          <input id="key" type="password" placeholder="64 hex digits" autocomplete="off" spellcheck="false" autocapitalize="off">
+          <button type="button" id="reveal">show</button>
+          <button type="button" id="copyKey" hidden>copy key</button>
+        </div>
+        <small id="keyHint">Keep the key separate from the invite. Share it through a trusted private channel.</small>
+      </div>
+      <div id="outgoing" hidden>
+        <label id="outLabel" for="output">Invite</label>
+        <textarea id="output" readonly rows="2" spellcheck="false"></textarea>
+        <div class="row">
+          <button type="button" id="copy">copy invite</button>
+          <button type="button" id="save">save .low file</button>
+        </div>
+      </div>
+      <div id="incoming" hidden>
+        <label id="inLabel" for="input">Friend’s invite</label>
+        <textarea id="input" rows="3" maxlength="262144" placeholder="Paste here or open a .low file" spellcheck="false" autocapitalize="off"></textarea>
+        <input type="file" id="openFile" hidden accept=".low,text/plain">
+        <button type="button" id="load">open .low file</button>
+      </div>
+      <button id="submit" class="primary" hidden>connect ↵</button>
+    </form>
+    <p id="privacy" class="hint"></p>
+    <div id="route" class="hint" role="status"></div>
+  </section>
+
+  <section id="chat" hidden>
+    <nav>
+      <button id="voice">/voice</button>
+      <button id="video">/video</button>
+      <button hidden id="accept" class="primary">accept</button>
+      <button hidden id="share">/share</button>
+      <button hidden id="mute">mute</button>
+      <button hidden id="end">end</button>
+      <span id="state" role="status"></span>
+      <button id="lock">disconnect</button>
+    </nav>
+    <div id="stage" hidden>
+      <video id="remote" autoplay muted playsinline controls hidden></video>
+      <video id="local" autoplay playsinline muted hidden></video>
+      <audio id="sound" autoplay controls hidden></audio>
+    </div>
+    <div id="log" role="log" aria-label="Conversation"></div>
+    <form id="compose" class="row">
+      <label for="msg">you $</label>
+      <input id="msg" autocomplete="off" maxlength="16000" placeholder="type a message…">
+      <input type="file" id="file" hidden accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/ogg">
+      <button type="button" id="attach">+ media</button>
+      <button id="send" class="primary">send ↵</button>
+    </form>
+  </section>
+  <footer>
+    <span id="notice" role="status">Loading Low…</span>
+    <span>1:1 · memory only</span>
+  </footer>
+</main>
+<script>
+'use strict';
+
+const LowTransport = (() => {
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const MAX_MEDIA = 32 * 1024 * 1024;
+  const MAX_SIGNAL = 256 * 1024;
+  const MAX_INVITE = 256 * 1024;
+  const CHUNK = 12 * 1024;
+  const headers = { 'X-Low': '1' };
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const types = ['text', 'image/png', 'image/jpeg', 'image/gif', 'image/webp',
+    'video/mp4', 'video/webm', 'video/ogg', 'signal'];
+
+  function generateKey() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(32)),
+      n => n.toString(16).padStart(2, '0')).join('');
+  }
+
+  function importKey(value) {
+    const hex = value.trim();
+    if (!/^[\da-f]{64}$/i.test(hex)) throw Error('Enter all 64 hex digits of the private key.');
+    const raw = Uint8Array.from(hex.match(/../g), pair => parseInt(pair, 16));
+    return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  }
+
+  async function seal(key, purpose, plain) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const cipher = await crypto.subtle.encrypt({
+      name: 'AES-GCM', iv, additionalData: enc.encode('Low/1/' + purpose)
+    }, key, plain);
+    const packet = new Uint8Array(12 + cipher.byteLength);
+    packet.set(iv);
+    packet.set(new Uint8Array(cipher), 12);
+    return packet;
+  }
+
+  async function open(key, purpose, packet) {
+    if (packet.byteLength < 29) throw Error('Incomplete encrypted packet.');
+    try {
+      return new Uint8Array(await crypto.subtle.decrypt({
+        name: 'AES-GCM', iv: packet.subarray(0, 12),
+        additionalData: enc.encode('Low/1/' + purpose)
+      }, key, packet.subarray(12)));
+    } catch {
+      throw Error('Cannot decrypt. Check the private key and the full message.');
+    }
+  }
+
+  class Session {
+    constructor(role, key) {
+      this.key = key;
+      this.role = role;
+      this.seen = new Set();
+    }
+
+    async pack(type, data) {
+      if (!types.includes(type) || data.length > MAX_MEDIA ||
+          (type === 'signal' && data.length + 29 > MAX_SIGNAL)) throw Error('Unsupported or oversized message.');
+      const kind = type === 'signal' ? 'signal' : 'packet';
+      const plain = new Uint8Array(1 + data.length);
+      plain[0] = types.indexOf(type);
+      plain.set(data, 1);
+      return { kind, data: await seal(this.key, this.role + '/' + kind, plain) };
+    }
+
+    async unpack(kind, packet, mine) {
+      const sender = mine ? this.role : (this.role === 'host' ? 'guest' : 'host');
+      const token = packet.subarray(0, 12).join('.');
+      if (this.seen.has(token)) return null;
+      const plain = await open(this.key, sender + '/' + kind, packet);
+      const type = types[plain[0]];
+      if (!type || (type === 'signal') !== (kind === 'signal')) throw Error('Invalid message type.');
+      this.seen.add(token);
+      if (this.seen.size > 4096) this.seen.delete(this.seen.values().next().value);
+      return { type, data: plain.subarray(1) };
+    }
+  }
+
+  function base64(bytes) {
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  }
+
+  async function transform(bytes, stream) {
+    const reader = new Blob([bytes]).stream().pipeThrough(stream).getReader();
+    const parts = [];
+    let total = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > MAX_INVITE) {
+        await reader.cancel();
+        throw Error('Invite is too large.');
+      }
+      parts.push(value);
+    }
+    const result = new Uint8Array(total);
+    let offset = 0;
+    for (const part of parts) {
+      result.set(part, offset);
+      offset += part.length;
+    }
+    return result;
+  }
+
+  // The key stays outside the invitation. Bind the answer to this specific
+  // invitation and the direction so a forwarded offer cannot act as a reply.
+  async function encodeInvite(key, id, description) {
+    const kind = description.type === 'offer' ? 'invite' : 'reply';
+    const raw = enc.encode(JSON.stringify({ id, sdp: description.sdp }));
+    const gzip = typeof CompressionStream === 'function' && typeof DecompressionStream === 'function';
+    const bytes = gzip ? await transform(raw, new CompressionStream('gzip')) : raw;
+    const prefix = 'low1.' + kind + '.' + (gzip ? 'gz' : 'raw');
+    const text = prefix + '.' + base64(await seal(key, prefix, bytes));
+    if (text.length > MAX_INVITE) throw Error('Too many connection candidates. Try TURN only.');
+    return text;
+  }
+
+  async function decodeInvite(key, value, expected, expectedId) {
+    if (value.length > MAX_INVITE) throw Error('Invite is too large.');
+    const [version, kind, codec, body, ...extra] = value.replace(/\s/g, '').split('.');
+    if (version !== 'low1' || kind !== expected || !['gz','raw'].includes(codec)
+        || !body || !/^[A-Za-z0-9_-]+$/.test(body) || extra.length) {
+      throw Error('Paste a complete Low ' + expected + ' or open its .low file.');
+    }
+    let bytes;
+    try {
+      bytes = Uint8Array.from(atob(body.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+    } catch {
+      throw Error('This ' + expected + ' is incomplete. Try sharing the .low file.');
+    }
+    let raw = await open(key, [version, kind, codec].join('.'), bytes);
+    if (codec === 'gz') {
+      if (typeof DecompressionStream !== 'function') throw Error('Open Low in a browser with gzip support.');
+      raw = await transform(raw, new DecompressionStream('gzip'));
+    }
+    const { id, sdp } = JSON.parse(dec.decode(raw));
+    if (typeof id !== 'string' || id.length !== 36 || typeof sdp !== 'string' || !sdp.startsWith('v=0')) {
+      throw Error('Invalid Low connection details.');
+    }
+    if (expectedId && expectedId !== id) throw Error('This reply belongs to a different invite.');
+    return { id, description: { type: kind === 'invite' ? 'offer' : 'answer', sdp } };
+  }
+
+  function rtcConfig({ stun = '', turn = '', username = '', credential = '', relayOnly = false }) {
+    const iceServers = [];
+    if (!relayOnly && stun.trim()) {
+      if (!/^stuns?:[^\s/]+$/i.test(stun.trim())) throw Error('Check the STUN address in Settings.');
+      iceServers.push({ urls: stun.trim() });
+    }
+    const urls = turn.trim().split(/\s+/).filter(Boolean);
+    if (urls.some(url => !/^turns?:[^\s/]+$/i.test(url))) {
+      throw Error('Each TURN address must start with turn: or turns:');
+    }
+    if (relayOnly && !urls.length) throw Error('Add a TURN server in Settings or disable TURN only.');
+    if (urls.length) {
+      if (!username.trim() || !credential) throw Error('Enter your TURN username and credential in Settings.');
+      iceServers.push({ urls, username: username.trim(), credential });
+    }
+    return { iceServers, iceTransportPolicy: relayOnly ? 'relay' : 'all', bundlePolicy: 'max-bundle' };
+  }
+
+  async function gather(pc, timeout = 12000) {
+    if (pc.iceGatheringState === 'complete') return;
+    await new Promise(resolve => {
+      const done = () => {
+        pc.removeEventListener('icegatheringstatechange', check);
+        clearTimeout(timer);
+        resolve();
+      };
+      const check = () => { if (pc.iceGatheringState === 'complete') done(); };
+      const timer = setTimeout(done, timeout);
+      pc.addEventListener('icegatheringstatechange', check);
+      check();
+    });
+  }
+
+  // Reserve audio and video without asking for devices. replaceTrack lets
+  // calls and screen sharing reuse the original ICE route and DTLS session.
+  class MediaLink {
+    constructor(config) {
+      this.pc = new RTCPeerConnection(config);
+      this.relayOnly = config.iceTransportPolicy === 'relay';
+      this.remote = {};
+      this.ontrack = () => {};
+      this.pc.ontrack = ({ track }) => {
+        this.remote[track.kind] = track;
+        this.ontrack(track);
+      };
+    }
+
+    async local(offer) {
+      const pc = this.pc;
+      if (offer) {
+        await pc.setRemoteDescription(offer);
+        for (const t of pc.getTransceivers()) t.direction = 'sendrecv';
+      } else {
+        for (const type of ['audio','video']) pc.addTransceiver(type, { direction: 'sendrecv' });
+      }
+      await pc.setLocalDescription(offer ? await pc.createAnswer() : await pc.createOffer());
+      await gather(pc);
+      if (pc.signalingState === 'closed') throw Error('Connection closed.');
+      const { type, sdp } = pc.localDescription;
+      const relay = / typ relay(?:\s|$)/.test(sdp);
+      const publicRoute = / typ (srflx|prflx)(?:\s|$)/.test(sdp);
+      if (this.relayOnly && !relay) throw Error('TURN gave no route. Check the address and credentials.');
+      if (!sdp.includes('a=candidate:')) throw Error('No WebRTC route. Check network settings or configure TURN.');
+      this.routes = { relay, publicRoute };
+      return { type, sdp };
+    }
+
+    setAnswer(description) {
+      return this.pc.setRemoteDescription(description);
+    }
+
+    replace(kind, track) {
+      const t = this.pc.getTransceivers().find(t => t.receiver.track.kind === kind);
+      if (!t) throw Error('Peer has no ' + kind + ' channel.');
+      return t.sender.replaceTrack(track);
+    }
+
+    close() {
+      this.pc.close();
+    }
+  }
+
+  class Assembler {
+    constructor(limit) {
+      this.limit = limit;
+      this.data = null;
+    }
+    push(buffer) {
+      if (!(buffer instanceof ArrayBuffer)) throw Error('Expected binary data.');
+      if (!this.data) {
+        if (buffer.byteLength !== 4) throw Error('Missing packet length.');
+        const length = new DataView(buffer).getUint32(0);
+        if (length < 29 || length > this.limit) throw Error('Invalid packet length.');
+        this.data = new Uint8Array(length);
+        this.offset = 0;
+        return null;
+      }
+      const n = buffer.byteLength;
+      if (!n || n > CHUNK || n > this.data.length - this.offset) throw Error('Invalid packet fragment.');
+      this.data.set(new Uint8Array(buffer), this.offset);
+      this.offset += n;
+      if (this.offset < this.data.length) return null;
+      const complete = this.data;
+      this.data = null;
+      return complete;
+    }
+  }
+
+  // The channels are reliable and ordered. Serialize whole packets per
+  // channel, giving call control its own queue during large video transfers.
+  class Pipe {
+    constructor(channel, limit, receive, fail) {
+      this.channel = channel;
+      this.limit = limit;
+      this.outgoing = Promise.resolve();
+      const assembler = new Assembler(limit);
+      let incoming = Promise.resolve();
+      channel.binaryType = 'arraybuffer';
+      channel.bufferedAmountLowThreshold = 128 * 1024;
+      channel.onmessage = event => {
+        try {
+          const packet = assembler.push(event.data);
+          if (packet) incoming = incoming.then(() => receive(packet)).catch(fail);
+        } catch (e) { fail(e); }
+      };
+    }
+
+    send(data) {
+      this.outgoing = this.outgoing.then(async () => {
+        const channel = this.channel;
+        if (data.length < 29 || data.length > this.limit) throw Error('Packet too large.');
+        const header = new DataView(new ArrayBuffer(4));
+        header.setUint32(0, data.length);
+        channel.send(header.buffer);
+        for (let offset = 0; offset < data.length; offset += CHUNK) {
+          if (channel.bufferedAmount > 512 * 1024) await this.drain();
+          if (channel.readyState !== 'open') throw Error('Peer disconnected during transfer.');
+          channel.send(data.subarray(offset, offset + CHUNK));
+        }
+      });
+      return this.outgoing;
+    }
+
+    drain() {
+      const ch = this.channel;
+      return new Promise((resolve, reject) => {
+        const finish = () => {
+          clearTimeout(timer);
+          ch.removeEventListener('bufferedamountlow', finish);
+          ch.removeEventListener('close', finish);
+          if (ch.readyState === 'open' && ch.bufferedAmount <= ch.bufferedAmountLowThreshold) resolve();
+          else reject(Error('Transfer stopped. Reconnect and try again.'));
+        };
+        const timer = setTimeout(finish, 45000);
+        ch.addEventListener('bufferedamountlow', finish);
+        ch.addEventListener('close', finish);
+        if (ch.bufferedAmount <= ch.bufferedAmountLowThreshold || ch.readyState !== 'open') finish();
+      });
+    }
+  }
+
+  class Direct {
+    constructor(config, callbacks) {
+      this.callbacks = callbacks;
+      this.media = new MediaLink(config);
+      this.pipes = {};
+      this.connected = false;
+      this.closed = false;
+      const pc = this.media.pc;
+      for (const [id,kind] of ['packet','signal'].entries()) {
+        const channel = pc.createDataChannel('low-' + kind, { negotiated: true, id, ordered: true });
+        this.pipes[kind] = new Pipe(channel, kind === 'signal' ? MAX_SIGNAL : MAX_MEDIA + 29,
+          packet => callbacks.receive(kind, packet, false), err => this.fail(err));
+        channel.onopen = () => this.update();
+        channel.onclose = () => this.fail(Error('Your friend disconnected. Create a fresh invite to reconnect.'));
+        channel.onerror = () => this.fail(Error('Data channel error. Try a new invite with TURN.'));
+      }
+      pc.onconnectionstatechange = () => this.update();
+    }
+
+    update() {
+      if (this.closed) return;
+      const state = this.media.pc.connectionState;
+      if (state === 'failed' || state === 'closed') {
+        this.fail(Error('Connection failed. Configure TURN in Settings and try a fresh invite.'));
+        return;
+      }
+      const ready = state === 'connected' &&
+        Object.values(this.pipes).every(p => p.channel.readyState === 'open');
+      if (ready !== this.connected) {
+        this.connected = ready;
+        this.callbacks.status(ready);
+      }
+    }
+
+    async send({ kind, data }) {
+      if (!this.connected) throw Error('Peer is offline.');
+      try {
+        await this.pipes[kind].send(data);
+      } catch (e) {
+        this.fail(e);
+        throw e;
+      }
+    }
+
+    fail(error) {
+      if (this.closed) return;
+      this.close();
+      this.callbacks.failed(error);
+    }
+
+    close() {
+      this.closed = true;
+      this.connected = false;
+      this.media.close();
+    }
+  }
+
+  async function getMode() {
+    if (window.location?.protocol === 'file:') return 'internet';
+    const res = await fetch('/mode', { headers });
+    if (!res.ok) throw Error('Local Low service unavailable.');
+    return res.text();
+  }
+
+  class Tcp {
+    constructor(callbacks) {
+      this.callbacks = callbacks;
+      this.generation = '0';
+      this.closed = false;
+    }
+
+    async poll() {
+      let cursor = 0;
+      while (!this.closed) {
+        let delay = 400;
+        try {
+          const res = await fetch('/next/' + cursor, { headers });
+          if (this.closed) return;
+          if (!res.ok) throw Error('Local Low service unavailable.');
+          const link = res.headers.get('X-Link');
+          if (link !== this.generation) {
+            if (Number(this.generation) % 2) this.callbacks.status(false);
+            this.generation = link;
+            if (Number(link) % 2) this.callbacks.status(true);
+          }
+          if (res.status === 200) {
+            const kind = res.headers.get('X-Kind');
+            const packet = new Uint8Array(await res.arrayBuffer());
+            cursor = Number(res.headers.get('X-Event'));
+            if (kind !== 'spent' && !this.closed) {
+              await this.callbacks.receive(kind.replace(/^mine-/, ''), packet, kind.startsWith('mine-'));
+            }
+            delay = 0;
+          }
+        } catch (e) {
+          if (!this.closed) this.callbacks.error(e);
+          if (e instanceof TypeError && this.generation !== '0') {
+            this.generation = '0';
+            this.callbacks.status(false);
+          }
+        }
+        await wait(delay);
+      }
+    }
+
+    async send({ kind, data }) {
+      const res = await fetch('/send/' + kind, {
+        method: 'POST', headers: { ...headers, 'X-Link': this.generation }, body: data
+      });
+      if (!res.ok) throw Error('Peer unavailable. Send again when connected.');
+    }
+
+    close() { this.closed = true; }
+  }
+
+  return { MAX_MEDIA, MAX_INVITE, types, generateKey, importKey, Session, encodeInvite,
+    decodeInvite, rtcConfig, MediaLink, Direct, Tcp, getMode, Assembler, Pipe };
+})();
+
+</script>
+<script>
+'use strict';
+
+function LowCalls({ $, signal, media, config, report, note }) {
+  let call = null;
+
+  function controls() {
+    const active = call?.phase === 'active';
+    $('voice').hidden = $('video').hidden = !!call;
+    $('accept').hidden = call?.phase !== 'incoming';
+    $('end').hidden = !call;
+    $('end').textContent = call?.phase === 'incoming' ? 'decline' : 'end';
+    $('share').hidden = $('mute').hidden = !active;
+    $('share').disabled = !!call?.switching;
+    $('share').textContent = call?.screen ? 'stop sharing' : '/share';
+    $('mute').textContent = call?.mic?.enabled === false ? 'unmute' : 'mute';
+    $('stage').hidden = !call;
+  }
+
+  function preview(track) {
+    $('local').hidden = !track;
+    $('local').srcObject = track ? new MediaStream([track]) : null;
+  }
+
+  function showRemote(c) {
+    if (call !== c || c.phase !== 'active') return;
+    const { audio, video } = c.link.remote;
+    if (audio && c.playing !== audio) {
+      c.playing = audio;
+      $('sound').srcObject = new MediaStream([audio]);
+      $('sound').play().catch(() => {
+        if (call !== c) return;
+        $('sound').hidden = false;
+        note('Press play to hear your friend.');
+      });
+    }
+    const show = video && (c.video || c.peerSharing);
+    $('remote').hidden = !show;
+    if (show && c.watching !== video) {
+      c.watching = video;
+      $('remote').srcObject = new MediaStream([video]);
+    }
+  }
+
+  function finish(notify = true) {
+    const c = call;
+    call = null;
+    if (c) {
+      clearTimeout(c.timer);
+      if (notify) signal({ id: c.id, action: 'end' }).catch(report);
+      c.screen?.stop();
+      c.stream?.getTracks().forEach(t => t.stop());
+      if (c.link) {
+        c.link.ontrack = () => {};
+        if (c.shared) {
+          // Keep the negotiated data connection for chat and later calls.
+          for (const kind of ['audio','video']) {
+            try { c.link.replace(kind, null).catch(() => {}); } catch { /* already closed */ }
+          }
+        } else {
+          c.link.close();
+        }
+      }
+    }
+    for (const id of ['local','remote','sound']) {
+      $(id).srcObject = null;
+      $(id).hidden = true;
+    }
+    $('state').textContent = '';
+    controls();
+  }
+
+  function timeout(c, ms) {
+    clearTimeout(c.timer);
+    c.timer = setTimeout(() => {
+      if (call === c) {
+        finish();
+        note('Call timed out. If the network blocks calls, configure TURN in Settings.');
+      }
+    }, ms);
+  }
+
+  function watch(c) {
+    c.link.ontrack = () => showRemote(c);
+    // Internet mode already monitors this connection for chat.
+    if (!c.shared) c.link.pc.onconnectionstatechange = () => {
+      if (call !== c) return;
+      const state = c.link.pc.connectionState;
+      if (state === 'failed' || state === 'closed') {
+        finish();
+        note('Call lost. Check your network or try a TURN server.');
+      } else if (c.phase === 'active') {
+        $('state').textContent = state;
+        if (state === 'connected') clearTimeout(c.timer);
+      }
+    };
+  }
+
+  async function activate(c) {
+    if (call !== c) return;
+    c.phase = 'attaching';
+    await Promise.all([
+      c.link.replace('audio', c.mic),
+      c.link.replace('video', c.camera)
+    ]);
+    if (call !== c) return;
+    c.phase = 'active';
+    const connected = c.link.pc.connectionState === 'connected';
+    $('state').textContent = connected ? 'connected' : 'connecting…';
+    if (connected) clearTimeout(c.timer);
+    else timeout(c, 45000);
+    controls();
+    showRemote(c);
+  }
+
+  async function start(c) {
+    call = c;
+    c.phase = 'devices';
+    controls();
+    $('state').textContent = 'requesting devices…';
+    timeout(c, 90000);
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw Error('Microphone access requires a local, secure browser tab.');
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: c.video });
+      if (call !== c) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+      c.stream = stream;
+      c.mic = stream.getAudioTracks()[0];
+      c.camera = stream.getVideoTracks()[0] || null;
+      preview(c.camera);
+      const existing = media();
+      c.shared = !!existing;
+      c.link = existing || new LowTransport.MediaLink(config());
+      watch(c);
+      $('state').textContent = 'finding route…';
+      const description = c.shared ? undefined : await c.link.local(c.offer);
+      if (call !== c) return;
+      if (c.incoming) {
+        await signal({ id: c.id, action: 'answer', description });
+        await activate(c);
+      } else {
+        c.phase = 'ringing';
+        $('state').textContent = 'calling…';
+        timeout(c, 90000);
+        await signal({ id: c.id, action: 'offer', video: c.video, description });
+      }
+    } catch (e) {
+      if (call === c) {
+        finish();
+        report(e);
+      }
+    }
+  }
+
+  async function handle(message) {
+    const { action, id, description } = message;
+    if (typeof id !== 'string' || id.length !== 36) return;
+    if (action === 'offer') {
+      if (call || (!media() && description?.type !== 'offer')) {
+        await signal({ id, action: 'end' });
+        return;
+      }
+      call = { id, video: message.video === true, offer: description, phase: 'incoming', incoming: true };
+      $('state').textContent = 'Incoming ' + (call.video ? 'video' : 'voice') + ' call';
+      timeout(call, 90000);
+      controls();
+      return;
+    }
+    const c = call;
+    if (!c || c.id !== id) return;
+    if (action === 'end') {
+      finish(false);
+    } else if (action === 'answer' && c.phase === 'ringing') {
+      try {
+        if (!c.shared) await c.link.setAnswer(description);
+        await activate(c);
+      } catch (e) {
+        if (call === c) finish();
+        report(e);
+      }
+    } else if (action === 'screen') {
+      c.peerSharing = !!message.sharing;
+      showRemote(c);
+    }
+  }
+
+  async function switchScreen(c) {
+    if (call !== c || c.phase !== 'active' || c.switching) return;
+    c.switching = true;
+    controls();
+    try {
+      if (c.screen) {
+        c.screen.stop();
+        c.screen = null;
+        if (c.camera) c.camera.enabled = true;
+        await c.link.replace('video', c.camera);
+        if (call !== c) return;
+        preview(c.camera);
+      } else {
+        if (!navigator.mediaDevices?.getDisplayMedia) throw Error('Screen sharing is unavailable in this browser.');
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        const track = stream.getVideoTracks()[0];
+        if (call !== c) {
+          track.stop();
+          return;
+        }
+        try { await c.link.replace('video', track); }
+        catch (e) { track.stop(); throw e; }
+        if (call !== c) {
+          track.stop();
+          return;
+        }
+        c.screen = track;
+        if (c.camera) c.camera.enabled = false;
+        track.onended = () => { if (c.screen === track) switchScreen(c); };
+        preview(track);
+      }
+      await signal({ id: c.id, action: 'screen', sharing: !!c.screen });
+    } catch (e) {
+      if (call === c) {
+        if (c.screen) finish();
+        report(e);
+      }
+    } finally {
+      if (call === c) {
+        c.switching = false;
+        controls();
+        if (c.screen?.readyState === 'ended') switchScreen(c);
+      }
+    }
+  }
+
+  for (const id of ['voice','video']) {
+    $(id).onclick = () => {
+      if (!call) start({ id: crypto.randomUUID(), video: id === 'video' });
+    };
+  }
+  $('accept').onclick = () => { if (call?.phase === 'incoming') start(call); };
+  $('end').onclick = () => finish();
+  $('mute').onclick = () => {
+    if (!call?.mic) return;
+    call.mic.enabled = !call.mic.enabled;
+    controls();
+  };
+  $('share').onclick = () => { if (call) switchScreen(call); };
+  controls();
+  return { handle, finish, busy: () => !!call };
+}
+
+</script>
+<script>
+'use strict';
+
+(() => {
+  const T = LowTransport;
+  const $ = id => document.getElementById(id);
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  let mode, step, session, link, inviteId, connectTimer;
+  let connected = false;
+  let online = false;
+  let sendingFile = false;
+  let probe, presenceTimer, lastAck;
+  let logBytes = 0;
+
+  function note(message, error = false) {
+    $('notice').textContent = message;
+    $('notice').dataset.error = String(error);
+  }
+  const report = e => note(e.message || String(e), true);
+  const attempt = fn => async event => {
+    try { await fn(event); } catch (e) { report(e); }
+  };
+
+  function showSettings(open) {
+    $('prefs').hidden = !open;
+    $('settings').setAttribute('aria-expanded', String(open));
+  }
+  $('settings').onclick = () => showSettings($('prefs').hidden);
+  $('closePrefs').onclick = () => showSettings(false);
+  try { $('theme').value = localStorage.getItem('low.theme') || 'mint'; } catch { /* private tab */ }
+  document.body.dataset.theme = $('theme').value;
+  $('theme').onchange = () => {
+    document.body.dataset.theme = $('theme').value;
+    try { localStorage.setItem('low.theme', $('theme').value); } catch { /* session only */ }
+  };
+
+  function config() {
+    if (mode.startsWith('lan-')) return T.rtcConfig({});
+    return T.rtcConfig({
+      stun: $('stun').value, turn: $('turn').value,
+      username: $('turnUser').value, credential: $('turnPass').value,
+      relayOnly: $('relayOnly').checked
+    });
+  }
+
+  function showPrivacy() {
+    const isLan = mode?.startsWith('lan-');
+    const custom = $('stun').value.trim();
+    const routes = $('relayOnly').checked ? 'Only your configured TURN relay will be used.'
+      : (custom ? 'STUN (' + custom + ') sees your IP. ' : '') +
+        'Your friend may see your IP. Use TURN only in Settings for a relayed route.';
+    $('privacy').textContent = isLan ? 'LAN mode keeps discovery on your local network.'
+      : mode === 'internet' ? routes : 'The Low relay handles encrypted chat and call setup. For calls, ' + routes;
+  }
+  for (const id of ['stun','relayOnly']) $(id).onchange = showPrivacy;
+
+  function guide(title, text, label) {
+    $('heading').textContent = title;
+    $('guide').textContent = text;
+    $('step').textContent = label;
+  }
+
+  function stage(next) {
+    step = next;
+    $('choices').hidden = step !== 'pick';
+    $('reset').hidden = ['pick','unlock'].includes(step);
+    $('secret').hidden = !['host','join','unlock'].includes(step);
+    $('key').readOnly = step === 'host';
+    $('keyHint').hidden = step === 'unlock';
+    $('copyKey').hidden = step !== 'host';
+    $('outgoing').hidden = !['host','reply'].includes(step);
+    $('incoming').hidden = !['host','join'].includes(step);
+    $('submit').hidden = !['host','join','unlock'].includes(step);
+    $('submit').disabled = false;
+    $('key').type = 'password';
+    $('reveal').textContent = 'show';
+    $('setup').hidden = false;
+    const host = step === 'host';
+    $('outLabel').textContent = host ? 'Your encrypted invite' : 'Your encrypted reply';
+    $('inLabel').textContent = host ? 'Friend’s reply' : 'Friend’s invite';
+    $('copy').textContent = host ? 'copy invite' : 'copy reply';
+    if (step === 'pick') {
+      guide('Connect with a friend', 'You can be on different networks. One person creates the invite. The other sends a reply. Keep both tabs open.', '01 / Internet');
+    } else if (step === 'host') {
+      guide('Send your invite', 'Send the invite as text or a file. Share the private key separately. Paste your friend’s reply below to connect.', '02 / host');
+      $('submit').textContent = 'connect ↵';
+    } else if (step === 'join') {
+      guide('Join your friend', 'Enter the private key and the invite from your friend. You’ll get a reply to send back.', '02 / guest');
+      $('submit').textContent = 'create reply ↵';
+    } else if (step === 'reply') {
+      guide('Send your reply now', 'Your friend needs this reply to finish connecting. Send the text or the .low file and keep this tab open.', '03 / waiting for host');
+    } else if (step === 'unlock') {
+      guide('Unlock chat', 'Both people enter the private key printed in the host’s terminal. Keep this key off the relay.', '01 / ' + mode);
+      $('submit').textContent = 'unlock ↵';
+    } else if (step === 'gather') {
+      guide('Finding a route…', 'Looking for available network paths. This can take up to 12 seconds.', '02 / WebRTC');
+    } else if (step === 'connecting') {
+      guide('Connecting…', 'Keep both tabs open while Low checks the route.', '03 / WebRTC');
+    } else if (step === 'failed') {
+      guide('Couldn’t connect', 'Start over with a fresh invite. If either network blocks direct traffic, add TURN credentials in Settings first.', '03 / no route');
+    }
+  }
+
+  function clearPair() {
+    for (const id of ['input','output','key','openFile']) $(id).value = '';
+    $('route').textContent = '';
+  }
+
+  function showRoute(media) {
+    const { relay, publicRoute } = media.routes;
+    $('route').textContent = relay ? 'TURN route available.'
+      : publicRoute ? 'Public address found. A direct route still depends on both networks.'
+      : 'No public IPv4 route found by STUN. If this fails, check your STUN address or configure TURN.';
+  }
+
+  function showChat() {
+    clearPair();
+    $('setup').hidden = true;
+    $('chat').hidden = false;
+    showSettings(false);
+    if (mode === 'internet') {
+      $('network').disabled = true;
+      $('turnPass').value = '';
+      $('turnUser').value = '';
+    }
+    $('msg').focus();
+  }
+
+  function status(ready, description) {
+    online = ready;
+    $('status').textContent = (ready ? '● ' : '○ ') + description;
+    $('status').dataset.online = String(ready);
+    for (const id of ['voice','video','send','msg']) $(id).disabled = !ready;
+    $('attach').disabled = !ready || sendingFile;
+  }
+
+  async function send(type, data) {
+    if (!link || !connected || (!online && type !== 'signal')) throw Error('Wait for your friend to connect.');
+    const current = link;
+    const packet = await session.pack(type, data);
+    if (link !== current) throw Error('Session changed. Try again.');
+    await current.send(packet);
+    if (type !== 'signal' && mode === 'internet') display(true, type, data);
+  }
+  const signal = value => send('signal', enc.encode(JSON.stringify(value)));
+  const calls = LowCalls({
+    $, signal, media: () => link?.media, config, note, report
+  });
+
+  function accepted() {
+    clearTimeout(connectTimer);
+    status(true, 'connected');
+    if ($('chat').hidden) showChat();
+    note('Encrypted session ready');
+  }
+
+  function connection(up) {
+    connected = up;
+    clearInterval(presenceTimer);
+    probe = null;
+    if (!up) {
+      calls.finish(false);
+      status(false, 'waiting for friend');
+      return;
+    }
+    if (mode === 'internet') {
+      accepted();
+      return;
+    }
+    status(false, 'checking private key');
+    lastAck = 0;
+    async function check() {
+      if (online && Date.now() - lastAck > 90000) {
+        calls.finish(false);
+        status(false, 'waiting for browser');
+      }
+      if (!probe) probe = crypto.randomUUID();
+      await signal({ action: 'probe', id: probe });
+    }
+    check().catch(report);
+    presenceTimer = setInterval(() => check().catch(report), 12000);
+  }
+
+  async function receive(kind, packet, mine) {
+    const message = await session.unpack(kind, packet, mine);
+    if (!message) return;
+    const { type, data } = message;
+    if (type !== 'signal') {
+      display(mine, type, data);
+      return;
+    }
+    const s = JSON.parse(dec.decode(data));
+    if (mode !== 'internet' && s.action === 'probe' && connected) {
+      await signal({ action: 'ack', id: s.id });
+    } else if (mode !== 'internet' && s.action === 'ack' && probe && s.id === probe) {
+      lastAck = Date.now();
+      probe = null;
+      if (!online) accepted();
+    } else if (online) {
+      await calls.handle(s);
+    }
+  }
+
+  function failed(error) {
+    clearTimeout(connectTimer);
+    connection(false);
+    if ($('chat').hidden) stage('failed');
+    else status(false, 'disconnected');
+    report(error);
+  }
+
+  function createDirect() {
+    const current = new T.Direct(config(), {
+      receive, error: report,
+      failed: err => { if (link === current) failed(err); },
+      status: ready => { if (link === current) connection(ready); }
+    });
+    link = current;
+    return current;
+  }
+
+  function restart() {
+    clearTimeout(connectTimer);
+    connection(false);
+    link?.close();
+    link = null;
+    session = null;
+    clearPair();
+    stage('pick');
+    status(false, 'standby');
+    note('Ready to pair');
+  }
+  $('reset').onclick = restart;
+  $('join').onclick = () => { stage('join'); $('key').focus(); };
+
+  $('create').onclick = attempt(async () => {
+    note('Preparing invite…');
+    stage('gather');
+    let current;
+    try {
+      $('key').value = T.generateKey();
+      const key = await T.importKey($('key').value);
+      if (step !== 'gather') return;
+      session = new T.Session('host', key);
+      inviteId = crypto.randomUUID();
+      current = createDirect();
+      const offer = await current.media.local();
+      const invite = await T.encodeInvite(key, inviteId, offer);
+      if (link !== current || current.closed) return;
+      $('output').value = invite;
+      stage('host');
+      showRoute(current.media);
+      note('Waiting for your friend’s reply');
+    } catch (err) {
+      if (!current || link === current) {
+        restart();
+        report(err);
+      }
+    }
+  });
+
+  async function makeReply(key) {
+    const { id, description } = await T.decodeInvite(key, $('input').value, 'invite');
+    if (step !== 'join') return;
+    const current = createDirect();
+    session = new T.Session('guest', key);
+    stage('gather');
+    note('Preparing reply…');
+    try {
+      const answer = await current.media.local(description);
+      const reply = await T.encodeInvite(key, id, answer);
+      if (link !== current || current.closed) return;
+      clearPair();
+      $('output').value = reply;
+      stage('reply');
+      showRoute(current.media);
+      note('Waiting for your friend to apply the reply');
+    } catch (e) {
+      if (link === current) {
+        current.close();
+        link = null;
+        stage('join');
+        report(e);
+      }
+    }
+  }
+
+  $('pair').onsubmit = attempt(async event => {
+    event.preventDefault();
+    if ($('submit').disabled || $('submit').hidden) return;
+    $('submit').disabled = true;
+    try {
+      if (step === 'host') {
+        const current = link;
+        const { description } = await T.decodeInvite(session.key, $('input').value, 'reply', inviteId);
+        if (link !== current || current.closed) return;
+        await current.media.setAnswer(description);
+        if (online || link !== current || current.closed) return;
+        stage('connecting');
+        note('Checking WebRTC connection…');
+        connectTimer = setTimeout(() => {
+          if (!online && link === current) current.fail(Error('No route after 45 seconds. Try TURN in Settings.'));
+        }, 45000);
+      } else if (step === 'join') {
+        await makeReply(await T.importKey($('key').value));
+      } else if (step === 'unlock') {
+        const key = await T.importKey($('key').value);
+        session = new T.Session(mode.endsWith('-host') ? 'host' : 'guest', key);
+        link = new T.Tcp({ receive, status: connection, error: report });
+        showChat();
+        status(false, 'waiting for friend');
+        note('Waiting for your friend to unlock Low…');
+        link.poll().catch(report);
+      }
+    } finally { $('submit').disabled = false; }
+  });
+
+  $('reveal').onclick = () => {
+    const hidden = $('key').type === 'password';
+    $('key').type = hidden ? 'text' : 'password';
+    $('reveal').textContent = hidden ? 'hide' : 'show';
+  };
+
+  async function copy(field, success) {
+    try {
+      await navigator.clipboard.writeText($(field).value);
+      note(success);
+    } catch {
+      if (field === 'key' && $('key').type === 'password') $('reveal').click();
+      $(field).select();
+      note('Press Ctrl+C to copy the selection.');
+    }
+  }
+
+  $('copyKey').onclick = () => copy('key', 'Key copied. Share privately and clear your clipboard afterward.');
+  $('copy').onclick = () => copy('output', step === 'host' ? 'Invite copied' : 'Reply copied');
+  $('save').onclick = () => {
+    const url = URL.createObjectURL(new Blob([$('output').value], { type: 'text/plain' }));
+    const anchor = document.createElement('a');
+    anchor.download = step === 'host' ? 'invite.low' : 'reply.low';
+    anchor.href = url;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  };
+  $('load').onclick = () => $('openFile').click();
+  $('openFile').onchange = attempt(async () => {
+    const file = $('openFile').files[0];
+    $('openFile').value = '';
+    if (!file) return;
+    if (file.size > T.MAX_INVITE) throw Error('This file is too large to be a Low invite.');
+    $('input').value = await file.text();
+    note('File loaded');
+  });
+
+  function display(mine, type, data) {
+    const log = $('log');
+    const row = document.createElement('div');
+    const author = document.createElement('b');
+    author.textContent = mine ? 'you > ' : 'peer > ';
+    row.append(author);
+    if (type === 'text') {
+      row.append(dec.decode(data));
+    } else {
+      const media = document.createElement(type.startsWith('image/') ? 'img' : 'video');
+      media.controls = true;
+      media.src = URL.createObjectURL(new Blob([data], { type }));
+      media.onload = media.onloadedmetadata = () => { log.scrollTop = log.scrollHeight; };
+      row.append(media);
+    }
+    logBytes += data.length;
+    row.dataset.bytes = data.length;
+    log.append(row);
+    while (log.children.length > 100 || logBytes > 4 * T.MAX_MEDIA) {
+      const old = log.firstChild;
+      const media = old.querySelector('img,video');
+      if (media) URL.revokeObjectURL(media.src);
+      logBytes -= Number(old.dataset.bytes);
+      old.remove();
+    }
+    log.scrollTop = log.scrollHeight;
+  }
+
+  $('compose').onsubmit = attempt(async event => {
+    event.preventDefault();
+    const text = $('msg').value;
+    if (!text.trim() || $('send').disabled) return;
+    $('send').disabled = true;
+    try {
+      await send('text', enc.encode(text));
+      if ($('msg').value === text) $('msg').value = '';
+    } finally { $('send').disabled = !online; }
+  });
+  $('attach').onclick = () => $('file').click();
+  $('file').onchange = attempt(async () => {
+    const f = $('file').files[0];
+    $('file').value = '';
+    if (!f) return;
+    if (!T.types.slice(1, -1).includes(f.type) || !f.size || f.size > T.MAX_MEDIA) {
+      throw Error('Choose a PNG, JPEG, GIF, WebP, MP4, WebM or Ogg video up to 32 MiB.');
+    }
+    sendingFile = $('attach').disabled = true;
+    note('Sending media…');
+    try {
+      await send(f.type, new Uint8Array(await f.arrayBuffer()));
+      note('Media sent');
+    } finally {
+      sendingFile = false;
+      $('attach').disabled = !online;
+    }
+  });
+
+  function close() {
+    clearInterval(presenceTimer);
+    clearTimeout(connectTimer);
+    calls.finish(false);
+    link?.close();
+    clearPair();
+    $('turnUser').value = $('turnPass').value = '';
+  }
+  $('lock').onclick = () => {
+    close();
+    location.reload();
+  };
+  window.addEventListener('pagehide', close);
+  window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+
+  async function initialize() {
+    mode = await T.getMode();
+    if (!['internet','relay-host','relay-guest','lan-host','lan-guest'].includes(mode)) {
+      throw Error('Invalid local service. Restart Low.');
+    }
+    if (!window.crypto?.subtle || !crypto.randomUUID) {
+      throw Error('Use an up-to-date browser and open the loopback address in the Low terminal.');
+    }
+    $('mode').textContent = mode.replace('-', ' / ');
+    $('download').hidden = mode !== 'internet' || window.location?.protocol !== 'http:';
+    $('network').hidden = mode.startsWith('lan-');
+    $('lock').textContent = mode === 'internet' ? 'disconnect' : 'lock';
+    showPrivacy();
+    status(false, 'standby');
+    note('Ready to pair');
+    stage(mode === 'internet' ? 'pick' : 'unlock');
+  }
+  initialize().catch(report);
+})();
+
+</script>
+</body>
+</html>
