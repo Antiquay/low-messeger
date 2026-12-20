@@ -53,8 +53,9 @@ async function checkFlow(sources, log) {
       for (const t of this.transceivers) this.ontrack({ track: t.receiver.track });
       if (type === 'answer') {
         for (const pc of [this,this.other]) {
-          pc.connectionState = 'connected';
+          pc.connectionState = this.other.blocked ? 'failed' : 'connected';
           pc.onconnectionstatechange();
+          if (this.other.blocked) continue;
           for (const ch of pc.channels) {
             ch.readyState = 'open';
             ch.onopen();
@@ -71,8 +72,13 @@ async function checkFlow(sources, log) {
     getVideoTracks() { return this.tracks.filter(t => t.kind === 'video'); }
   }
 
-  function tab(request) {
+  function tab(request, remote) {
     const devices = [];
+    const blobs = [];
+    const BlobType = globalThis.Blob || class {
+      constructor([data], { type }) { this.bytes = data.slice(); this.type = type; }
+      async arrayBuffer() { return this.bytes.buffer; }
+    };
     function track(kind) {
       const t = { kind, enabled: true, readyState: 'live', stop() { this.readyState = 'ended'; } };
       devices.push(t);
@@ -98,10 +104,14 @@ async function checkFlow(sources, log) {
     const bindings = {
       window, document, navigator: { mediaDevices }, crypto, RTCPeerConnection: Peer,
       MediaStream: Stream, TextEncoder, TextDecoder, btoa, atob,
-      fetch: request || (async () => { throw Error('Portable client called local API'); })
+      Blob: BlobType, URL: {
+        createObjectURL(blob) { blobs.push(blob); return 'blob:mock-' + blobs.length; },
+        revokeObjectURL() {}
+      },
+      fetch: request || remote || (async () => { throw Error('Portable client called local API'); })
     };
     new Function(...Object.keys(bindings), sources.join('\n'))(...Object.values(bindings));
-    return { $, devices, close: window.pagehide, submit: () => $('pair').onsubmit({ preventDefault() {} }) };
+    return { $, devices, blobs, close: window.pagehide, submit: () => $('pair').onsubmit({ preventDefault() {} }) };
   }
   const host = tab(), guest = tab();
   const h = host.$, g = guest.$;
@@ -159,6 +169,144 @@ async function checkFlow(sources, log) {
 
   host.close();
   guest.close();
+
+  // Pair two portable tabs after the original offer/answer ICE path fails.
+  // Match a single POST to a single GET, independent of which arrives first.
+  const posts = [];
+  const waiting = new Map();
+  let corrupt = false;
+  const response = bytes => ({
+    ok: true, body: { getReader() {
+      let i = 0;
+      return {
+        async read() {
+          if (i >= bytes.length) return { done: true };
+          const value = bytes.slice(i, i + 19);
+          i += value.length;
+          return { done: false, value };
+        },
+        async cancel() {}
+      };
+    } }
+  });
+  const relayFetch = (url, opts) => new Promise((resolve, reject) => {
+    check(url.startsWith('https://ppng.io/low-v1-'), 'unexpected destination');
+    check(opts.credentials === 'omit' && opts.redirect === 'error' &&
+      opts.referrerPolicy === 'no-referrer', 'relay request leaks browser context');
+    const req = { resolve, ...opts };
+    if (opts.method === 'POST') posts.push({ url, body: opts.body });
+    const first = waiting.get(url);
+    if (!first) {
+      waiting.set(url, req);
+      opts.signal.addEventListener('abort', () => {
+        if (waiting.get(url) !== req) return;
+        waiting.delete(url);
+        reject(Error('aborted'));
+      }, { once: true });
+      return;
+    }
+    check(first.method !== req.method, 'repeated relay path');
+    waiting.delete(url);
+    const [post,get] = first.body ? [first,req] : [req,first];
+    const packet = post.body.slice();
+    if (corrupt) packet[packet.length - 1] ^= 1;
+    get.resolve(response(packet));
+    post.resolve(response(new TextEncoder().encode('[INFO] Sent successfully!')));
+  });
+  const alpha = tab(null,relayFetch), beta = tab(null,relayFetch);
+  const a = alpha.$, b = beta.$;
+  try {
+    await until(() => !a('setup').hidden && !b('setup').hidden, 'browser startup');
+    await a('create').onclick();
+    b('join').onclick();
+    b('key').value = a('key').value;
+    b('input').value = a('output').value;
+    await beta.submit();
+    a('input').value = b('output').value;
+    peers.at(-1).blocked = true;
+    await alpha.submit();
+    check(!a('fallback').hidden && !b('fallback').hidden, 'no fallback on direct failure');
+    a('webRelay').onclick();
+    b('webRelay').onclick();
+    b('joinCode').value = 'invalid';
+    await b('relayForm').onsubmit({ preventDefault() {} });
+    check(!posts.length && !waiting.size, 'unexpected network contact');
+    const hostStart = a('makeCode').onclick();
+    const code = a('key').value;
+    check(code.startsWith('low-relay1.'), 'missing private code');
+    b('joinCode').value = code;
+    const guestStart = b('relayForm').onsubmit({ preventDefault() {} });
+    await until(() => !a('chat').hidden && !b('chat').hidden, 'one-code relay fallback');
+    await Promise.all([hostStart,guestStart]);
+    check(!a('key').value && !b('joinCode').value, 'relay code left visible after join');
+    check(a('mode').textContent === 'HTTPS relay' && b('mode').textContent === 'HTTPS relay', 'relay mode missing');
+    for (const [from,to] of [[a,b],[b,a]]) {
+      from('msg').value = 'Relay-only private test';
+      await from('compose').onsubmit({preventDefault() {}});
+      await until(() => to('log').children.at(-1)?.children[0].textContent === 'peer > ', 'HTTPS chat');
+      check(to('log').children.at(-1).children[1] === 'Relay-only private test', 'wrong relay content');
+    }
+    const secret = code.split('.')[2];
+    check(posts.length === 5 && posts.every(p => !p.url.includes(secret) &&
+      !new TextDecoder().decode(p.body).includes('Relay-only private test')), 'relay privacy regression');
+    check(new Set(posts.map(p => p.url)).size === posts.length, 'reused rendezvous path');
+    log('Direct failure, opt-in HTTPS fallback, key confirmation, encrypted two-way chat');
+    for (const [from,to,type] of [[a,beta,'image/png'],[b,alpha,'video/mp4']]) {
+      const expected = Uint8Array.from({ length: 4096 }, (_,i) => i % 251);
+      const count = to.blobs.length;
+      from('file').files = [{ type, size: expected.length, arrayBuffer: async () => expected.buffer }];
+      await from('file').onchange();
+      await until(() => to.blobs.length > count, 'received ' + type);
+      const file = to.blobs.at(-1);
+      const actual = new Uint8Array(await file.arrayBuffer());
+      check(file.type === type && actual.length === expected.length &&
+        actual.every((v,i) => v === expected[i]), 'altered media on the HTTPS relay');
+    }
+    check(!alpha.devices.length && !beta.devices.length, 'relay chat opened a microphone or camera');
+    a('voice').onclick();
+    await until(() => !b('accept').hidden, 'HTTPS relay call offer');
+    b('accept').onclick();
+    await until(() => !a('mute').hidden && !b('mute').hidden, 'HTTPS relay call acceptance');
+    peers.at(-1).connectionState = 'failed';
+    peers.at(-1).onconnectionstatechange();
+    await until(() => !a('voice').hidden && !b('voice').hidden, 'call route failure cleanup');
+    check(!a('send').disabled && !b('send').disabled, 'failed WebRTC call broke relay chat');
+    check([...alpha.devices,...beta.devices].every(t => t.readyState === 'ended'), 'device active after failed call');
+    log('Photo and video bytes, separate WebRTC call failure and device cleanup');
+    const before = b('log').children.length;
+    corrupt = true;
+    a('msg').value = 'damaged message';
+    await a('compose').onsubmit({preventDefault() {}});
+    await until(() => b('send').disabled, 'reject modified relay ciphertext');
+    check(b('log').children.length === before && b('notice').dataset.error === 'true',
+      'damaged packet displayed or error missing');
+    corrupt = false;
+  } finally {
+    alpha.close();
+    beta.close();
+  }
+  check(!waiting.size, 'abandoned relay request');
+  const creator = tab(null,relayFetch), visitor = tab(null,relayFetch);
+  try {
+    const c = creator.$, v = visitor.$;
+    await until(() => !c('setup').hidden && !v('setup').hidden, 'second relay setup');
+    c('webRelay').onclick();
+    v('webRelay').onclick();
+    const started = c('makeCode').onclick();
+    const [version,room,key] = c('key').value.split('.');
+    v('joinCode').value = [version,room,tweak(key)].join('.');
+    const joined = v('relayForm').onsubmit({preventDefault() {}});
+    await started;
+    check(c('chat').hidden && v('chat').hidden && c('notice').dataset.error === 'true',
+      'relay accepted an incorrect private key');
+    v('reset').onclick();
+    await joined;
+    check(!v('choices').hidden && !waiting.size, 'cancelled relay kept waiting');
+    log('Reject modified HTTPS packets and incorrect relay keys, cancel pending connection');
+  } finally {
+    creator.close();
+    visitor.close();
+  }
 
   // Exercise the HTTP packet protocol and bidirectional key confirmation.
   const history = [[], []];

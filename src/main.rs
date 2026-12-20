@@ -13,7 +13,7 @@ use std::{
 const HELP: &str = "\
 Low  /  one-to-one messenger
 
-  low                                  Internet invite in your browser
+  low                                  Internet invite or Relay chat in your browser
   low export [FILE]                    Save a standalone Internet client (Low.html)
   low lan [BIND_IP:PORT]               Host on your own local network
   low IP[:PORT] CODE                   Join a LAN host
@@ -24,7 +24,7 @@ Low  /  one-to-one messenger
 Default ports are 8787 for the local UI, 47870 for LAN and 47871 for a relay.
 LOW_UI overrides the loopback UI port. Never give the private key to the relay.
 A Low relay forwards chat and call setup. For restricted media paths use TURN
-in Settings. To use Internet invites, both friends run low without arguments.";
+in Settings. For one-code Relay chat, both friends open Low and choose relay chat.";
 
 #[derive(Debug, PartialEq)]
 enum Command {
@@ -173,7 +173,7 @@ fn run() -> io::Result<()> {
     match cmd {
         Command::Internet => {
             println!(
-                "Low / Internet. Both people run Low. Create or join an invite in the browser."
+                "Low / Internet. Open the link below. Use an invite or choose Relay chat on both devices."
             );
         }
         Command::Lan(bind) => {

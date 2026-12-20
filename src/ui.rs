@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-const CSP: &str = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; img-src blob:; media-src blob:";
+const CSP: &str = "default-src 'self'; connect-src 'self' https://ppng.io; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'; img-src blob:; media-src blob:";
 const MAX_HTTP: usize = 12;
 const STATIC: &[(&str, &str, &[u8])] = &[
     (
@@ -45,7 +45,7 @@ const STATIC: &[(&str, &str, &[u8])] = &[
 /// Build from the same embedded resources as the web UI. No session state
 /// is consulted, so the exported file has no user data or credentials.
 pub fn portable() -> String {
-    let csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; img-src blob:; media-src blob:";
+    let csp = "default-src 'none'; connect-src https://ppng.io; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; img-src blob:; media-src blob:";
     let mut html = include_str!("index.html").replace(
         r#"<link rel="stylesheet" href="/low.css">"#,
         &format!(
@@ -271,6 +271,12 @@ mod tests {
         assert!(!html.contains("rel=\"stylesheet\""));
         assert!(html.contains(include_str!("low.css")));
         assert!(html.contains(include_str!("app.js")));
+        assert!(html.contains("connect-src https://ppng.io;"));
+        assert!(html.contains(r#"id="webRelay""#));
+        assert!(html.contains(r#"id="joinCode" type="password""#));
+        assert!(request("/", "", "internet")
+            .unwrap()
+            .contains("connect-src 'self' https://ppng.io;"));
         assert!(html.find("</main>").unwrap() < html.find("<script>").unwrap());
         assert!(request("/Low.html", "", "internet")
             .unwrap()

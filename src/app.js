@@ -44,6 +44,10 @@
   }
 
   function showPrivacy() {
+    if (['relay','code','joining'].includes(step)) {
+      $('privacy').textContent = 'Creating or joining contacts ppng.io. It sees IPs, timing and sizes. Low encrypts messages and files in your browser. Calls use WebRTC, may reveal your IP to your friend and may need TURN.';
+      return;
+    }
     const isLan = mode?.startsWith('lan-');
     const custom = $('stun').value.trim();
     const routes = $('relayOnly').checked ? 'Only your configured TURN relay will be used.'
@@ -62,12 +66,22 @@
 
   function stage(next) {
     step = next;
+    showPrivacy();
+    $('download').hidden = mode !== 'internet' || window.location?.protocol !== 'http:' || step !== 'pick';
+    $('fallback').hidden = !['pick','failed','reply'].includes(step);
+    $('relayOptions').hidden = step !== 'relay';
+    $('webRelay').className = step === 'failed' ? 'primary' : '';
+    $('keyLabel').textContent = step === 'code' ? 'Private relay code' : 'Private key';
     $('choices').hidden = step !== 'pick';
     $('reset').hidden = ['pick','unlock'].includes(step);
-    $('secret').hidden = !['host','join','unlock'].includes(step);
-    $('key').readOnly = step === 'host';
+    $('secret').hidden = !['host','join','unlock','code'].includes(step);
+    $('key').readOnly = ['host','code'].includes(step);
     $('keyHint').hidden = step === 'unlock';
-    $('copyKey').hidden = step !== 'host';
+    $('copyKey').hidden = !['host','code'].includes(step);
+    $('copyKey').textContent = step === 'code' ? 'copy code' : 'copy key';
+    $('keyHint').textContent = step === 'code'
+      ? 'This code includes the secret key. Give it only to your friend through a trusted private channel.'
+      : 'Keep the key separate from the invite. Share it through a trusted private channel.';
     $('outgoing').hidden = !['host','reply'].includes(step);
     $('incoming').hidden = !['host','join'].includes(step);
     $('submit').hidden = !['host','join','unlock'].includes(step);
@@ -81,6 +95,12 @@
     $('copy').textContent = host ? 'copy invite' : 'copy reply';
     if (step === 'pick') {
       guide('Connect with a friend', 'You can be on different networks. One person creates the invite. The other sends a reply. Keep both tabs open.', '01 / Internet');
+    } else if (step === 'relay') {
+      guide('Relay chat', 'Choose one person to create a private code. The other person pastes it here. No reply or TURN account is needed for messages, photos or videos.', '01 / HTTPS relay');
+    } else if (step === 'code') {
+      guide('Send your friend the code', 'Ask your friend to open Relay chat and join with this code within four minutes. Keep this tab open.', '02 / waiting for friend');
+    } else if (step === 'joining') {
+      guide('Joining your friend…', 'Leave both tabs open while Low verifies the private code.', '02 / HTTPS relay');
     } else if (step === 'host') {
       guide('Send your invite', 'Send the invite as text or a file. Share the private key separately. Paste your friend’s reply below to connect.', '02 / host');
       $('submit').textContent = 'connect ↵';
@@ -97,12 +117,12 @@
     } else if (step === 'connecting') {
       guide('Connecting…', 'Keep both tabs open while Low checks the route.', '03 / WebRTC');
     } else if (step === 'failed') {
-      guide('Couldn’t connect', 'Start over with a fresh invite. If either network blocks direct traffic, add TURN credentials in Settings first.', '03 / no route');
+      guide('Couldn’t connect directly', 'Both people can choose Relay chat below. For another direct attempt, start over and exchange a new reply promptly.', '03 / direct connection failed');
     }
   }
 
   function clearPair() {
-    for (const id of ['input','output','key','openFile']) $(id).value = '';
+    for (const id of ['input','output','key','openFile','joinCode']) $(id).value = '';
     $('route').textContent = '';
   }
 
@@ -118,7 +138,7 @@
     $('setup').hidden = true;
     $('chat').hidden = false;
     showSettings(false);
-    if (mode === 'internet') {
+    if (link instanceof T.Direct) {
       $('network').disabled = true;
       $('turnPass').value = '';
       $('turnUser').value = '';
@@ -137,9 +157,13 @@
   async function send(type, data) {
     if (!link || !connected || (!online && type !== 'signal')) throw Error('Wait for your friend to connect.');
     const current = link;
-    const packet = await session.pack(type, data);
-    if (link !== current) throw Error('Session changed. Try again.');
-    await current.send(packet);
+    if (current instanceof T.WebRelay) {
+      await current.sendMessage(type, data);
+    } else {
+      const packet = await session.pack(type, data);
+      if (link !== current) throw Error('Session changed. Try again.');
+      await current.send(packet);
+    }
     if (type !== 'signal' && mode === 'internet') display(true, type, data);
   }
   const signal = value => send('signal', enc.encode(JSON.stringify(value)));
@@ -151,7 +175,9 @@
     clearTimeout(connectTimer);
     status(true, 'connected');
     if ($('chat').hidden) showChat();
-    note('Encrypted session ready');
+    note(link instanceof T.WebRelay
+      ? 'Encrypted relay chat · calls use WebRTC and may need TURN'
+      : 'Encrypted session ready');
   }
 
   function connection(up) {
@@ -181,8 +207,8 @@
     presenceTimer = setInterval(() => check().catch(report), 12000);
   }
 
-  async function receive(kind, packet, mine) {
-    const message = await session.unpack(kind, packet, mine);
+  async function receive(kind, packet, mine, scope) {
+    const message = await session.unpack(kind, packet, mine, scope);
     if (!message) return;
     const { type, data } = message;
     if (type !== 'signal') {
@@ -204,8 +230,11 @@
   function failed(error) {
     clearTimeout(connectTimer);
     connection(false);
-    if ($('chat').hidden) stage('failed');
-    else status(false, 'disconnected');
+    if ($('chat').hidden) {
+      clearPair();
+      stage(link instanceof T.WebRelay ? 'relay' : 'failed');
+    }
+    status(false, 'disconnected');
     report(error);
   }
 
@@ -231,6 +260,39 @@
     note('Ready to pair');
   }
   $('reset').onclick = restart;
+  $('webRelay').onclick = () => {
+    restart();
+    stage('relay');
+    note('Choose create or join. Keep the code private.');
+  };
+
+  async function beginRelay(host) {
+    if (step !== 'relay') return;
+    const code = host ? T.relayCode() : $('joinCode').value;
+    $('joinCode').value = '';
+    if (host) $('key').value = code;
+    stage(host ? 'code' : 'joining');
+    status(false, 'pairing');
+    note(host ? 'Waiting for your friend…' : 'Verifying code…');
+    const current = new T.WebRelay(host ? 'host' : 'guest', {
+      ready: confirmed => {
+        if (link !== current) return;
+        session = confirmed;
+        $('mode').textContent = 'HTTPS relay';
+        connection(true);
+      },
+      receive: (...args) => { if (link === current) return receive(...args); },
+      failed: err => { if (link === current) failed(err); }
+    });
+    link = current;
+    try { await current.start(code); }
+    catch (e) { current.fail(e); }
+  }
+  $('makeCode').onclick = attempt(() => beginRelay(true));
+  $('relayForm').onsubmit = attempt(event => {
+    event.preventDefault();
+    return beginRelay(false);
+  });
   $('join').onclick = () => { stage('join'); $('key').focus(); };
 
   $('create').onclick = attempt(async () => {
@@ -299,7 +361,7 @@
         stage('connecting');
         note('Checking WebRTC connection…');
         connectTimer = setTimeout(() => {
-          if (!online && link === current) current.fail(Error('No route after 45 seconds. Try TURN in Settings.'));
+          if (!online && link === current) current.fail(Error('No route after 45 seconds. Try Relay chat on both devices.'));
         }, 45000);
       } else if (step === 'join') {
         await makeReply(await T.importKey($('key').value));
@@ -332,7 +394,8 @@
     }
   }
 
-  $('copyKey').onclick = () => copy('key', 'Key copied. Share privately and clear your clipboard afterward.');
+  $('copyKey').onclick = () => copy('key', (step === 'code' ? 'Code' : 'Key') +
+    ' copied. Share privately and clear your clipboard afterward.');
   $('copy').onclick = () => copy('output', step === 'host' ? 'Invite copied' : 'Reply copied');
   $('save').onclick = () => {
     const url = URL.createObjectURL(new Blob([$('output').value], { type: 'text/plain' }));
@@ -433,7 +496,6 @@
       throw Error('Use an up-to-date browser and open the loopback address in the Low terminal.');
     }
     $('mode').textContent = mode.replace('-', ' / ');
-    $('download').hidden = mode !== 'internet' || window.location?.protocol !== 'http:';
     $('network').hidden = mode.startsWith('lan-');
     $('lock').textContent = mode === 'internet' ? 'disconnect' : 'lock';
     showPrivacy();

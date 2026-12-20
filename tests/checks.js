@@ -32,6 +32,10 @@ async function checkTransport(T, log) {
 
   for (const [sender, receiver] of [['host','guest'], ['guest','host']]) {
     const a = new T.Session(sender, key), b = new T.Session(receiver, key);
+    const scoped = await a.pack('text', encoder.encode('ordered'), 'room/1/');
+    await rejects(() => b.unpack(scoped.kind, scoped.data, false, 'room/2/'), 'accepted reordered packet');
+    await rejects(() => b.unpack(scoped.kind, scoped.data, false), 'accepted relay packet without context');
+    check((await b.unpack(scoped.kind, scoped.data, false, 'room/1/')).type === 'text', 'missing relay content');
     for (const type of ['text','image/png','video/mp4','signal']) {
       const expected = 'message 你好 👋 ' + type;
       const { kind, data } = await a.pack(type, encoder.encode(expected));

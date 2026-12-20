@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Low / private terminal</title>
+  <title>Low 0.3 / private terminal</title>
   <link rel="stylesheet" href="/low.css">
   <script defer src="/transport.js"></script>
   <script defer src="/calls.js"></script>
@@ -45,11 +45,25 @@
     <div id="choices" class="row">
       <button id="create" class="primary">create invite ↗</button>
       <button id="join">join with invite</button>
-      <a id="download" href="/Low.html" download="Low.html" hidden>save Low for a friend</a>
     </div>
+    <div id="fallback" class="row" hidden>
+      <button id="webRelay">relay chat</button>
+      <span class="hint">Use one private code when direct pairing fails.</span>
+    </div>
+    <div id="relayOptions" hidden>
+      <div class="row">
+        <button id="makeCode" class="primary">create relay code</button>
+      </div>
+      <p class="hint">Already have your friend’s code?</p>
+      <form class="row" id="relayForm">
+        <input id="joinCode" type="password" placeholder="low-relay1.…" maxlength="160" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Private relay code">
+        <button id="useCode">join with code ↵</button>
+      </form>
+    </div>
+    <a id="download" href="/Low.html" download="Low.html" hidden>save Low for a friend</a>
     <form id="pair">
       <div id="secret" hidden>
-        <label for="key">Private key</label>
+        <label id="keyLabel" for="key">Private key</label>
         <div class="row">
           <input id="key" type="password" placeholder="64 hex digits" autocomplete="off" spellcheck="false" autocapitalize="off">
           <button type="button" id="reveal">show</button>
@@ -104,7 +118,7 @@
   </section>
   <footer>
     <span id="notice" role="status">Loading Low…</span>
-    <span>1:1 · memory only</span>
+    <span>v0.3 · 1:1 · memory only</span>
   </footer>
 </main>
 </body>

@@ -158,7 +158,9 @@ function LowCalls({ $, signal, media, config, report, note }) {
     if (typeof id !== 'string' || id.length !== 36) return;
     if (action === 'offer') {
       if (call || (!media() && description?.type !== 'offer')) {
-        await signal({ id, action: 'end' });
+        // Simultaneous callers must both resume receiving before the other
+        // side's HTTPS rejection can finish sending.
+        signal({ id, action: 'end' }).catch(report);
         return;
       }
       call = { id, video: message.video === true, offer: description, phase: 'incoming', incoming: true };

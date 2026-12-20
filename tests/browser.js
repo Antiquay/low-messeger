@@ -77,8 +77,54 @@ async function loopback() {
   }
 }
 
+const relayTest = document.getElementById('relayTest');
+relayTest.onclick = async () => {
+  run.disabled = relayTest.disabled = true;
+  document.getElementById('result').textContent = '';
+  log('Testing the public HTTPS relay…');
+  const T = LowTransport;
+  const code = T.relayCode();
+  let rejectTest, timer;
+  const failed = new Promise((_, reject) => {
+    rejectTest = reject;
+    timer = setTimeout(() => reject(Error('Relay test timed out.')), 45000);
+  });
+  function peer(role) {
+    let session, done;
+    const received = new Promise(resolve => { done = resolve; });
+    const link = new T.WebRelay(role, {
+      ready: confirmed => { session = confirmed; },
+      failed: rejectTest,
+      async receive(...args) { done(await session.unpack(...args)); }
+    });
+    return { link, received };
+  }
+  const a = peer('host'), b = peer('guest');
+  async function exchange() {
+    await Promise.all([a.link.start(code), b.link.start(code)]);
+    const data = crypto.getRandomValues(new Uint8Array(4096));
+    await Promise.all([a.link.sendMessage('image/png', data), b.link.sendMessage('text', data)]);
+    for (const [peer,type] of [[a,'text'],[b,'image/png']]) {
+      const packet = await peer.received;
+      if (packet?.type !== type || packet.data.length !== data.length ||
+          !packet.data.every((byte,i) => byte === data[i])) throw Error('Relay content mismatch.');
+    }
+  }
+  try {
+    await Promise.race([exchange(), failed]);
+    log('Relay code and encrypted transfers in both directions passed.');
+  } catch (e) {
+    log('FAILED / ' + e.message);
+  } finally {
+    clearTimeout(timer);
+    a.link.close();
+    b.link.close();
+    run.disabled = relayTest.disabled = false;
+  }
+};
+
 run.onclick = async () => {
-  run.disabled = true;
+  run.disabled = relayTest.disabled = true;
   document.getElementById('result').textContent = '';
   try {
     await checkTransport(LowTransport, log);
@@ -87,6 +133,6 @@ run.onclick = async () => {
   } catch (e) {
     log('FAILED / ' + e.message);
   } finally {
-    run.disabled = false;
+    run.disabled = relayTest.disabled = false;
   }
 };

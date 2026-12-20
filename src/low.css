@@ -50,7 +50,10 @@ fieldset label, small { display: block; margin-top: 8px }
 #setup { max-width: 710px; width: 100%; margin: auto; padding: 8px 4px; overflow: auto }
 h1 { font-size: clamp(21px, 4vw, 29px); line-height: 1.2; margin: 20px 0 10px; letter-spacing: -0.045em }
 p { margin: 8px 0 20px }
-#pair > div, #submit { margin-top: 16px }
+#pair > div, #submit, #fallback { margin-top: 16px }
+#download { margin-top: 18px; display: inline-block }
+#relayOptions p { margin: 20px 0 6px }
+#relayForm input { min-width: 13em }
 #privacy { margin: 24px 0 6px; border-top: 1px dashed var(--line); padding-top: 14px }
 #reset, #closePrefs, #lock { margin-left: auto }
 #chat { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 12px }

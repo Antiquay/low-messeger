@@ -54,21 +54,21 @@ const LowTransport = (() => {
       this.seen = new Set();
     }
 
-    async pack(type, data) {
+    async pack(type, data, scope = '') {
       if (!types.includes(type) || data.length > MAX_MEDIA ||
           (type === 'signal' && data.length + 29 > MAX_SIGNAL)) throw Error('Unsupported or oversized message.');
       const kind = type === 'signal' ? 'signal' : 'packet';
       const plain = new Uint8Array(1 + data.length);
       plain[0] = types.indexOf(type);
       plain.set(data, 1);
-      return { kind, data: await seal(this.key, this.role + '/' + kind, plain) };
+      return { kind, data: await seal(this.key, scope + this.role + '/' + kind, plain) };
     }
 
-    async unpack(kind, packet, mine) {
+    async unpack(kind, packet, mine, scope = '') {
       const sender = mine ? this.role : (this.role === 'host' ? 'guest' : 'host');
       const token = packet.subarray(0, 12).join('.');
       if (this.seen.has(token)) return null;
-      const plain = await open(this.key, sender + '/' + kind, packet);
+      const plain = await open(this.key, scope + sender + '/' + kind, packet);
       const type = types[plain[0]];
       if (!type || (type === 'signal') !== (kind === 'signal')) throw Error('Invalid message type.');
       this.seen.add(token);
@@ -322,7 +322,7 @@ const LowTransport = (() => {
           packet => callbacks.receive(kind, packet, false), err => this.fail(err));
         channel.onopen = () => this.update();
         channel.onclose = () => this.fail(Error('Your friend disconnected. Create a fresh invite to reconnect.'));
-        channel.onerror = () => this.fail(Error('Data channel error. Try a new invite with TURN.'));
+        channel.onerror = () => this.fail(Error('Data channel error. Try Relay chat on both devices.'));
       }
       pc.onconnectionstatechange = () => this.update();
     }
@@ -331,7 +331,7 @@ const LowTransport = (() => {
       if (this.closed) return;
       const state = this.media.pc.connectionState;
       if (state === 'failed' || state === 'closed') {
-        this.fail(Error('Connection failed. Configure TURN in Settings and try a fresh invite.'));
+        this.fail(Error('WebRTC connection failed. Try Relay chat on both devices.'));
         return;
       }
       const ready = state === 'connected' &&
@@ -362,6 +362,177 @@ const LowTransport = (() => {
       this.closed = true;
       this.connected = false;
       this.media.close();
+    }
+  }
+
+  // Optional fallback for networks where ICE cannot find a route. Piping
+  // Server joins an HTTPS POST and GET on one path. Only an independent,
+  // random room ID and a counter appear in the URL. The secret never does.
+  const WEB_RELAY = 'https://ppng.io/low-v1-';
+  const CHANNEL_LIMIT = MAX_MEDIA + 30;
+  const isNonce = value => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+
+  function relayCode() {
+    return 'low-relay1.' + crypto.randomUUID() + '.' + generateKey();
+  }
+
+  async function limitedBody(response, limit) {
+    if (!response.ok) throw Error('Relay returned HTTP ' + response.status + '. Try a fresh relay code.');
+    if (!response.body) throw Error('Empty relay response.');
+    const reader = response.body.getReader();
+    const parts = [];
+    let length = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > limit) {
+        await reader.cancel();
+        throw Error('Oversized relay response.');
+      }
+      parts.push(value);
+    }
+    const result = new Uint8Array(length);
+    let offset = 0;
+    for (const part of parts) {
+      result.set(part, offset);
+      offset += part.length;
+    }
+    return result;
+  }
+
+  class WebRelay {
+    constructor(role, callbacks) {
+      this.role = role;
+      this.other = role === 'host' ? 'guest' : 'host';
+      this.callbacks = callbacks;
+      this.closed = false;
+      this.pending = new Set();
+      this.outgoing = Promise.resolve();
+      this.tx = 0;
+      this.rx = 0;
+    }
+
+    async transfer(path, body, limit = 512, timeout = 30000) {
+      if (this.closed) throw Error('Relay stopped.');
+      const controller = new AbortController();
+      this.pending.add(controller);
+      const timer = setTimeout(() => controller.abort(), timeout);
+      try {
+        const response = await fetch(WEB_RELAY + this.room + '-' + path, {
+          method: body ? 'POST' : 'GET', body,
+          cache: 'no-store', credentials: 'omit', redirect: 'error',
+          referrerPolicy: 'no-referrer', signal: controller.signal
+        });
+        // The sender receives headers while still waiting for a receiver.
+        // Consume its status stream before advancing to the next packet.
+        const result = await limitedBody(response, body ? 8192 : limit);
+        if (body) {
+          const status = dec.decode(result);
+          if (/\[ERROR\]|aborted|failed/i.test(status) || !/(sent|received) successfully/i.test(status)) {
+            throw Error('Relay transfer interrupted. Both people should use a new code.');
+          }
+        }
+        return result;
+      } catch (e) {
+        if (controller.signal.aborted) throw Error('Relay timed out. Create a new code with both tabs open.');
+        if (e instanceof TypeError) throw Error('Cannot reach ppng.io. Check Internet access or try direct pairing.');
+        throw e;
+      } finally {
+        clearTimeout(timer);
+        this.pending.delete(controller);
+      }
+    }
+
+    async start(code) {
+      const [version, room, secret, ...extra] = code.replace(/\s/g, '').split('.');
+      if (version !== 'low-relay1' || !isNonce(room) || !/^[0-9a-f]{64}$/i.test(secret) || extra.length) {
+        throw Error('Paste a complete private relay code starting with low-relay1.');
+      }
+      this.room = room;
+      const key = await importKey(secret);
+      const purpose = 'web-relay/' + room + '/';
+      const write = async (path, scope, text) => {
+        await this.transfer(path, await seal(key, purpose + scope, enc.encode(text)));
+      };
+      const read = async (path, scope, timeout) => {
+        const data = await this.transfer(path, undefined, 256, timeout);
+        return dec.decode(await open(key, purpose + scope, data));
+      };
+      // Authenticate both roles before enabling the composer. Fresh challenges
+      // bind every subsequent message to this one pairing attempt.
+      let guest, host;
+      if (this.role === 'host') {
+        guest = await read('join', 'join', 240000);
+        if (!isNonce(guest)) throw Error('Invalid relay request.');
+        host = crypto.randomUUID();
+        await write('welcome', 'welcome/' + guest, host);
+        const ack = await read('ack', 'ack/' + host + '/' + guest);
+        if (ack !== 'ready') throw Error('Your friend could not confirm the relay code.');
+      } else {
+        guest = crypto.randomUUID();
+        await write('join', 'join', guest);
+        host = await read('welcome', 'welcome/' + guest);
+        if (!isNonce(host)) throw Error('Invalid relay response.');
+        await write('ack', 'ack/' + host + '/' + guest, 'ready');
+      }
+      if (this.closed) return;
+      this.context = purpose + host + '/' + guest + '/';
+      this.session = new Session(this.role, key);
+      this.callbacks.ready(this.session);
+      this.keepAlive();
+      this.listen().catch(e => this.fail(e));
+    }
+
+    keepAlive() {
+      clearTimeout(this.pulse);
+      if (!this.closed) {
+        this.pulse = setTimeout(() => {
+          this.sendMessage('signal', enc.encode('{"action":"alive"}')).catch(() => {});
+        }, 40000);
+      }
+    }
+
+    async listen() {
+      while (!this.closed) {
+        const path = this.other + '-' + this.rx++;
+        const packet = await this.transfer(path, undefined, CHANNEL_LIMIT, 180000);
+        if (this.closed) return;
+        if (packet.length < 30 || packet[0] > 1 || (packet[0] === 1 && packet.length > MAX_SIGNAL + 1)) {
+          throw Error('Invalid relay packet.');
+        }
+        await this.callbacks.receive(packet[0] ? 'signal' : 'packet', packet.subarray(1),
+          false, this.context + path + '/');
+      }
+    }
+
+    sendMessage(type, bytes) {
+      this.outgoing = this.outgoing.then(async () => {
+        if (this.closed) throw Error('Relay stopped.');
+        clearTimeout(this.pulse);
+        const path = this.role + '-' + this.tx++;
+        const { kind, data } = await this.session.pack(type, bytes, this.context + path + '/');
+        const packet = new Uint8Array(1 + data.length);
+        packet[0] = Number(kind === 'signal');
+        packet.set(data, 1);
+        await this.transfer(path, packet, 0, packet.length > 65536 ? 180000 : 45000);
+        this.keepAlive();
+      });
+      this.outgoing.catch(e => this.fail(e));
+      return this.outgoing;
+    }
+
+    fail(e) {
+      if (this.closed) return;
+      this.close();
+      this.callbacks.failed(e);
+    }
+
+    close() {
+      this.closed = true;
+      clearTimeout(this.pulse);
+      for (const controller of this.pending) controller.abort();
+      this.pending.clear();
     }
   }
 
@@ -424,5 +595,5 @@ const LowTransport = (() => {
   }
 
   return { MAX_MEDIA, MAX_INVITE, types, generateKey, importKey, Session, encodeInvite,
-    decodeInvite, rtcConfig, MediaLink, Direct, Tcp, getMode, Assembler, Pipe };
+    decodeInvite, rtcConfig, MediaLink, Direct, Tcp, WebRelay, relayCode, getMode, Assembler, Pipe };
 })();
