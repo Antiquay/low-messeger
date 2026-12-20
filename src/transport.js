@@ -376,6 +376,15 @@ const LowTransport = (() => {
     return 'low-relay1.' + crypto.randomUUID() + '.' + generateKey();
   }
 
+  function parseCode(code) {
+    if (typeof code !== 'string' || code.length > 160) throw Error('Invalid relay code.');
+    const [version, room, secret, ...extra] = code.replace(/\s/g, '').split('.');
+    if (version !== 'low-relay1' || !isNonce(room) || !/^[0-9a-f]{64}$/i.test(secret) || extra.length) {
+      throw Error('Paste a complete private relay code starting with low-relay1.');
+    }
+    return { room, secret };
+  }
+
   async function limitedBody(response, limit) {
     if (!response.ok) throw Error('Relay returned HTTP ' + response.status + '. Try a fresh relay code.');
     if (!response.body) throw Error('Empty relay response.');
@@ -444,11 +453,26 @@ const LowTransport = (() => {
       }
     }
 
-    async start(code) {
-      const [version, room, secret, ...extra] = code.replace(/\s/g, '').split('.');
-      if (version !== 'low-relay1' || !isNonce(room) || !/^[0-9a-f]{64}$/i.test(secret) || extra.length) {
-        throw Error('Paste a complete private relay code starting with low-relay1.');
+    // Both clients have already exchanged this dedicated credential inside
+    // a paired session. Use it only to deliver a fresh, one-session invite.
+    async resume(contact) {
+      const { room, secret } = parseCode(contact);
+      this.room = room;
+      const key = await importKey(secret);
+      const scope = 'contact/' + room;
+      let code;
+      if (this.role === 'host') {
+        code = relayCode();
+        await this.transfer('reconnect', await seal(key, scope, enc.encode(code)), 0, 240000);
+      } else {
+        const packet = await this.transfer('reconnect', undefined, 256, 240000);
+        code = dec.decode(await open(key, scope, packet));
       }
+      if (!this.closed) await this.start(code);
+    }
+
+    async start(code) {
+      const { room, secret } = parseCode(code);
       this.room = room;
       const key = await importKey(secret);
       const purpose = 'web-relay/' + room + '/';
@@ -537,7 +561,7 @@ const LowTransport = (() => {
   }
 
   async function getMode() {
-    if (window.location?.protocol === 'file:') return 'internet';
+    if (['file:', 'https:'].includes(window.location?.protocol)) return 'internet';
     const res = await fetch('/mode', { headers });
     if (!res.ok) throw Error('Local Low service unavailable.');
     return res.text();
@@ -569,7 +593,7 @@ const LowTransport = (() => {
             const packet = new Uint8Array(await res.arrayBuffer());
             cursor = Number(res.headers.get('X-Event'));
             if (kind !== 'spent' && !this.closed) {
-              await this.callbacks.receive(kind.replace(/^mine-/, ''), packet, kind.startsWith('mine-'));
+              await this.callbacks.receive(kind.replace(/^mine-/, ''), packet, kind.startsWith('mine-'), '', cursor);
             }
             delay = 0;
           }
@@ -595,5 +619,6 @@ const LowTransport = (() => {
   }
 
   return { MAX_MEDIA, MAX_INVITE, types, generateKey, importKey, Session, encodeInvite,
-    decodeInvite, rtcConfig, MediaLink, Direct, Tcp, WebRelay, relayCode, getMode, Assembler, Pipe };
+    decodeInvite, rtcConfig, MediaLink, Direct, Tcp, WebRelay, relayCode, parseCode, getMode,
+    seal, open, Assembler, Pipe };
 })();

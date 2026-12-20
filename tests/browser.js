@@ -128,6 +128,7 @@ run.onclick = async () => {
   document.getElementById('result').textContent = '';
   try {
     await checkTransport(LowTransport, log);
+    await checkAccounts(LowStorage, log);
     await loopback();
     log('All checks passed.');
   } catch (e) {

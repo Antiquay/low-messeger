@@ -2,20 +2,36 @@
 
 A one-to-one Rust messenger for Windows, Void Linux and Arch Linux. Talk across different networks, send photos and videos, make voice or video calls, and share a screen. The terminal-style interface runs in your desktop browser. Both friends must have Low open at the same time.
 
-## Quick start without installing Rust
+## [Open Low in your browser](https://antiquay.github.io/low-messeger/)
 
-Both people [download the ZIP](https://github.com/Antiquay/low-messeger/archive/refs/heads/main.zip), extract it and open **Low.html** in a recent desktop browser. On Linux you can press **Ctrl+O** in your browser and choose the file. Keep both tabs open. Check for **relay chat** on the first screen to confirm you have the new version.
+1. Both of you open [antiquay.github.io/low-messeger](https://antiquay.github.io/low-messeger/) in a regular browser window. No installation, IP address or GitHub login is needed.
+2. Choose **create account**, pick a nickname and an **@id**, and enter a unique local password of at least 10 characters. A profile picture is optional. Keep the password to yourself. Low has no password reset.
+3. Pair once using **relay chat** or a direct invite. When both people have accounts on Low 0.4, look for **saved · reconnect ready**. Messages, photos and videos are saved here by default.
+4. Next time, sign in on the same browser profile and site. Under **Saved chats**, select your friend by nickname or **@id**. Both people click **reconnect** within four minutes. There is no new key to paste. You can also read a saved chat while your friend is offline.
 
-### If you get “Couldn’t connect” after pasting a reply
+**Accounts are local to this browser and address.** The website, a downloaded file and the Rust app can have separate storage. Another device or browser will need a new account and pairing. Clearing site data, private browsing and browser storage limits can remove records. Use **sign out** before sharing your device.
+
+Your nickname, @id and photo go to the peer through the encrypted connection. IDs use 3–24 letters a–z, digits or underscores and are case-insensitive. They are unique among local accounts in this browser. Anyone on a different device can choose the same name. Search covers saved friends only. Low uses a separate private credential for each pairing, so an identical name cannot merge two chats.
+
+### First connection using one private code
 
 1. Both of you choose **relay chat**. You can also start here without making an invite first.
 2. One person chooses **create relay code** and then **copy code**. Send the entire code privately to your friend. **It contains the encryption key.** Anyone with it could join or impersonate a friend.
 3. Within four minutes, the other person pastes the code into the box under **Already have your friend’s code?** and selects **join with code**. There is no reply to send back.
 4. When **connected** appears, type a message or use **+ media**. If the code expires, both people should start over with a fresh code.
 
-Relay chat sends encrypted messages, photos, videos and call setup through the public [Piping Server](https://github.com/nwtgck/piping-server) at `ppng.io` over HTTPS. Both networks need access to that service. It requires no account and can be unavailable or blocked. Low contacts it only when you create or join a relay code. The service can see IP addresses, a random room ID, timing and transfer sizes. Low keeps the key out of relay requests. Live voice, video and shared screens use WebRTC and may still require [TURN](https://webrtc.org/getting-started/turn-server). If a call fails, Relay chat stays available while the HTTPS connection works.
+Relay chat and **reconnect** send encrypted messages, photos, videos and call setup through the public [Piping Server](https://github.com/nwtgck/piping-server) at `ppng.io` over HTTPS. Both networks need access to that service. It can be unavailable or blocked. The service can see IP addresses, random room IDs, timing and transfer sizes. A saved pair reuses one random rendezvous ID when reconnecting. The host sends a fresh encrypted invitation for each session. No password, @id or encryption key goes into a relay URL. Live voice, video and shared screens use WebRTC and may still require [TURN](https://webrtc.org/getting-started/turn-server). If a call fails, Relay chat stays available while the HTTPS connection works.
+
+### Manage your profile and saved chats
+
+- Click your profile or **settings** to change your nickname and picture. Choose a PNG, JPEG or WebP up to 8 MiB. Low crops it to a 96 × 96 JPEG. Your account @id stays the same.
+- Turn off **Save new messages, photos and videos here** to keep future messages out of local history. Your profile, paired friends and existing history remain. If browser storage is unavailable, you can continue as a temporary guest.
+- **Disconnect** returns to the list. Open a chat for **older** and **newer** messages. **Clear messages** keeps the saved pairing. **Forget friend** removes the pairing and its history on this device. Both people must pair again if either forgets the other.
+- From the home screen use **settings → delete local account** to remove your account, local contacts and chats. This does not erase the other person's copy. Messages from Low 0.3 were temporary and cannot be recovered.
 
 ### About the portable file
+
+To keep a standalone copy, [download the ZIP](https://github.com/Antiquay/low-messeger/archive/refs/heads/main.zip), extract it and open **Low.html** in a recent browser. On Linux press **Ctrl+O** in the browser and choose the file. Use the same browser and file when returning. Local file storage depends on browser policy.
 
 The Rust app can regenerate this file with `cargo run --release -- export Low.html` in a location where the output does not already exist. You can also use **save Low for a friend** in the running Internet UI. If browser policy restricts local files, use the Rust app below. The Rust executable is required for LAN and optional Low TCP relay modes.
 
@@ -29,7 +45,7 @@ Extract the source ZIP. Open a terminal in the folder containing `Cargo.toml` an
 cargo run --release
 ```
 
-Open [http://127.0.0.1:8787](http://127.0.0.1:8787) on **your own** computer. Each person uses their own local address. Keep the terminal and browser tab open.
+Open [http://127.0.0.1:8787](http://127.0.0.1:8787) on **your own** computer. Each person uses their own local address. Create a local account or sign in, then keep the terminal and browser tab open.
 
 You can also build once with `cargo build --release --offline`. The app and its UI are embedded in a single executable. Launch `./target/release/low` on Linux or `.\target\release\low.exe` in Windows PowerShell. Use `--help` to see the modes. Set `LOW_UI` to choose a different loopback port if 8787 is occupied.
 
@@ -40,7 +56,7 @@ You can also build once with `cargo build --release --offline`. The app and its 
 3. **Friend** selects **join with invite**, enters the key and pastes the invite or opens its file. Select **create reply** and send back the reply text or `reply.low` right away.
 4. **Host** pastes the reply or opens its file and selects **connect**. Both tabs should show **connected**. Exchange a test message.
 
-No account, shared Wi-Fi or manual port forwarding is required to exchange invitations. Invite mode needs a working direct WebRTC route or a TURN service. Reloading or disconnecting ends the Internet session. To reconnect, make a **new** invite with a fresh key. Keep the invitation and reply private and delete downloaded copies when done.
+No shared Wi-Fi or manual port forwarding is required to exchange invitations. Invite mode needs a working direct WebRTC route or a TURN service. Reloading or disconnecting ends the Internet session. A saved friend can reconnect via HTTPS. For another direct session use a fresh invite. Keep the invitation and reply private and delete downloaded copies when done.
 
 ### If the connection fails
 
@@ -92,10 +108,12 @@ Both people enter the host’s separate private key in their own browsers. LAN m
 
 ## Privacy and limitations
 
-- The Internet invite and reply are authenticated and encrypted with AES-256-GCM in the browsers. They contain WebRTC connection descriptions including candidate addresses. The user shares the private key separately. Only the theme is deliberately persisted by the app.
+- GitHub Pages serves a static client. GitHub receives ordinary web requests for that page. Local passwords and stored history are never uploaded to GitHub. Hosted code can change with releases. Use a reviewed standalone copy if you want to pin the client version.
+- The browser stores encrypted account, friend and message records in IndexedDB. A fresh 16-byte salt and PBKDF2-HMAC-SHA-256 with 600,000 iterations derive an AES-256-GCM key from the local password using [Web Crypto](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/deriveKey). Each record uses a random IV and authenticated record label. A hash of the account handle, record counts, sizes and ordering remain visible in browser storage. The theme is stored separately. Use a strong, unique password.
+- The Internet invite and reply are authenticated and encrypted with AES-256-GCM in the browsers. They contain WebRTC connection descriptions including candidate addresses. Share the private key separately. Reconnection credentials are exchanged inside the paired session. Anyone with access to an unlocked account can use its saved pairings.
 - Messages, files and call setup are encrypted in the browser in all modes. WebRTC also encrypts its [data channels](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Using_data_channels) and live streams. The optional Low relay forwards traffic in memory without receiving the content key. It has no chat database.
 - Direct connections can expose your IP to the other person. STUN sees the connecting IP. TURN and other relay operators can observe traffic timing, addresses and sizes. Low uses the configured STUN server for WebRTC discovery when creating or joining an invite and when starting or accepting calls in relay modes, unless you choose **Use TURN only**. No third-party analytics, scripts or fonts are loaded.
-- The Internet chat retains up to 100 displayed entries or 128 MiB in the tab. LAN and TCP relay clients also retain up to 500 encrypted events or roughly 128 MiB in local Rust process memory. **Lock** reloads the tab in these modes. Stop the local process with Ctrl+C to discard the Rust history. Close the browser tab as well.
+- The live chat shows up to 100 entries or 128 MiB at a time. Saved history loads in pages of up to 50 entries or about 64 MiB. History size depends on [browser storage quotas](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria). Close the app after the saving indicator finishes. LAN and TCP relay clients also retain up to 500 encrypted events or roughly 128 MiB in Rust process memory. **Lock** signs out in these modes. Stop the process with Ctrl+C to discard its temporary buffer. This buffer can replay messages even after browser history has been cleared.
 - Someone with the key can read captured application ciphertext. The replay check is bounded and scoped to the current tab. Clipboard history, downloaded files, terminal scrollback, browser extensions, operating system records and recipient recordings are outside Low’s control. This project has not received an independent security audit.
 
 ## Verification
@@ -110,7 +128,7 @@ cargo clippy --all-targets --offline -- -D warnings
 
 Additional integration checks are separate from the app build.
 
-- **JavaScript** — with Node 20 or newer, run `node tests/run.mjs` for crypto, framing and a two-tab simulation. It includes a failed direct route, an in-memory HTTPS relay, wrong codes, file integrity, device cleanup and chat after a failed call.
+- **JavaScript** — with Node 20 or newer, run `node tests/run.mjs` for crypto, framing, simulated browser storage and two-tab flows. This includes account isolation, password errors, profile updates, history retention and deletion, code-free reconnection, media and calls.
 - **TCP** — run `cargo build --offline` then `python3 tests/loopback.py` (Windows `py tests/loopback.py`). The script chooses temporary local ports and checks the Internet UI, LAN and two outbound clients using a relay.
 - **Browser** — open `tests/browser.html` in a recent browser and press **Run checks**. If your browser restricts local files, serve the source directory temporarily on loopback with `python3 -m http.server 8800 --bind 127.0.0.1` and use [the local test page](http://127.0.0.1:8800/tests/browser.html). The test negotiates WebRTC locally, sends synthetic video and checks a file transfer without accessing a microphone or camera.
 - **Live HTTPS relay** — the separate **Test ppng.io** button on the browser test page sends only encrypted sample data through the public service. It checks code verification and transfers in both directions on the current network.

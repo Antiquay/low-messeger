@@ -3,9 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Low 0.3 / private terminal</title>
+  <meta name="referrer" content="no-referrer">
+  <title>Low 0.4 / private terminal</title>
   <link rel="stylesheet" href="/low.css">
   <script defer src="/transport.js"></script>
+  <script defer src="/storage.js"></script>
+  <script defer src="/home.js"></script>
   <script defer src="/calls.js"></script>
   <script defer src="/app.js"></script>
 </head>
@@ -15,7 +18,9 @@
     <div class="brand"><b>&gt;_</b> Low</div>
     <span id="mode">starting</span>
     <span id="status" role="status">○ offline</span>
+    <button id="myProfile" class="person" aria-label="Edit my profile" hidden></button>
     <button id="settings" aria-expanded="false" aria-controls="prefs">[ settings ]</button>
+    <button id="signOut" hidden>sign out</button>
   </header>
   <aside id="prefs" hidden>
     <div class="row">
@@ -23,7 +28,27 @@
       <select id="theme"><option>mint</option><option>amber</option><option>ice</option><option>paper</option></select>
       <button id="closePrefs">done</button>
     </div>
-    <fieldset id="network">
+    <form id="editProfile" hidden>
+      <fieldset>
+        <legend>my profile</legend>
+        <div class="row">
+          <span id="editPreview" class="avatar"></span>
+          <button type="button" id="editPicture">choose photo</button>
+          <button type="button" id="editRemove">remove</button>
+          <input type="file" id="editFile" hidden accept="image/png,image/jpeg,image/webp">
+          <span id="editId" class="hint"></span>
+        </div>
+        <label for="editName">nickname</label>
+        <input id="editName" maxlength="36" autocomplete="off" placeholder="display name">
+        <label><input id="keepHistory" type="checkbox"> Save new messages, photos and videos here</label>
+        <small>Saved friends stay available when message saving is off. Your nickname, @id and picture are shared with the person you connect to.</small>
+        <div class="row actions">
+          <button id="saveProfile" class="primary">save changes</button>
+          <button type="button" class="danger" id="deleteAccount">delete local account</button>
+        </div>
+      </fieldset>
+    </form>
+    <fieldset id="network" hidden>
       <legend>WebRTC routing</legend>
       <label for="stun">STUN address · optional</label>
       <input id="stun" spellcheck="false" autocomplete="off" value="stun:stun.cloudflare.com:3478">
@@ -34,12 +59,57 @@
         <input id="turnPass" type="password" placeholder="TURN credential" aria-label="TURN credential" autocomplete="off">
       </div>
       <label><input id="relayOnly" type="checkbox"> Use TURN only</label>
-      <small>Use your provider’s temporary TURN credentials. Both people should enable TURN only to avoid direct routes. Changes apply to the next connection. Only your theme is saved.</small>
+      <small>Use your provider’s temporary TURN credentials. Both people should enable TURN only to avoid direct routes. Routing settings last for this tab only.</small>
     </fieldset>
   </aside>
 
+  <section id="account" class="panel" hidden>
+    <b>01 / local account</b>
+    <h1 id="authTitle">Create account</h1>
+    <p class="hint" id="authHint"></p>
+    <form id="authForm" autocomplete="off">
+      <div id="newProfile">
+        <div class="row">
+          <span id="authPreview" class="avatar"></span>
+          <button type="button" id="authPicture">choose photo</button>
+          <button type="button" id="authRemove">remove</button>
+          <input type="file" id="authFile" hidden accept="image/png,image/jpeg,image/webp">
+          <span class="hint">optional</span>
+        </div>
+        <label for="nickname">nickname</label>
+        <input id="nickname" maxlength="36" autocomplete="off" placeholder="display name">
+      </div>
+      <label for="username">@id</label>
+      <input id="username" required maxlength="25" autocomplete="username" spellcheck="false" autocapitalize="off" placeholder="@your_id">
+      <small id="idHint">3–24 letters, numbers or underscores. Unique in this browser.</small>
+      <label for="password">local password</label>
+      <input id="password" required type="password" maxlength="256" autocomplete="new-password" placeholder="at least 10 characters">
+      <div id="confirmRow">
+        <label for="confirmPassword">repeat password</label>
+        <input id="confirmPassword" type="password" maxlength="256" autocomplete="new-password">
+      </div>
+      <p class="hint" id="authError" role="alert" hidden></p>
+      <div class="row actions">
+        <button id="authSubmit" class="primary">create account ↵</button>
+        <button type="button" id="authSwitch">sign in instead</button>
+      </div>
+    </form>
+    <div id="storageOff" hidden>
+      <p>Browser storage is unavailable. Allow site data in a regular browser window and reload to save chats.</p>
+      <button id="guest">continue without saving</button>
+    </div>
+  </section>
+
   <section id="setup" hidden>
     <div class="row"><b id="step">01 / Internet</b><button id="reset" hidden>start over</button></div>
+    <div id="saved" hidden>
+      <div class="row">
+        <h2>Saved chats</h2>
+        <input id="findFriend" placeholder="find @id or nickname" autocomplete="off" spellcheck="false" aria-label="Search saved chats">
+      </div>
+      <div id="friendList"></div>
+      <p class="hint" id="savedHint"></p>
+    </div>
     <h1 id="heading">Connect with a friend</h1>
     <p id="guide"></p>
     <div id="choices" class="row">
@@ -91,7 +161,27 @@
     <div id="route" class="hint" role="status"></div>
   </section>
 
+  <section id="reader" hidden>
+    <div class="row">
+      <button id="readerBack">← chats</button>
+      <span class="person" id="readerPeer"></span>
+      <button id="reconnect" class="primary">reconnect</button>
+    </div>
+    <p class="hint" id="readerHint"></p>
+    <div class="row">
+      <button id="older">← older</button>
+      <button id="newer">newer →</button>
+      <span class="hint" id="pageNumber"></span>
+    </div>
+    <div id="historyLog" class="log" aria-label="Saved messages"></div>
+    <div class="row">
+      <button id="clearChat">clear messages</button>
+      <button id="forgetFriend" class="danger">forget friend</button>
+    </div>
+  </section>
+
   <section id="chat" hidden>
+    <div class="row"><span id="peer" class="person"></span><span id="saveState" class="hint" role="status"></span></div>
     <nav>
       <button id="voice">/voice</button>
       <button id="video">/video</button>
@@ -107,7 +197,7 @@
       <video id="local" autoplay playsinline muted hidden></video>
       <audio id="sound" autoplay controls hidden></audio>
     </div>
-    <div id="log" role="log" aria-label="Conversation"></div>
+    <div id="log" class="log" role="log" aria-label="Conversation"></div>
     <form id="compose" class="row">
       <label for="msg">you $</label>
       <input id="msg" autocomplete="off" maxlength="16000" placeholder="type a message…">
@@ -118,7 +208,7 @@
   </section>
   <footer>
     <span id="notice" role="status">Loading Low…</span>
-    <span>v0.3 · 1:1 · memory only</span>
+    <span id="version">v0.4 · 1:1</span>
   </footer>
 </main>
 </body>

@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Low 0.3 / private terminal</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://ppng.io; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; img-src blob:; media-src blob:">
+  <meta name="referrer" content="no-referrer">
+  <title>Low 0.4 / private terminal</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://ppng.io; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; img-src blob: data:; media-src blob:">
   <style>* { box-sizing: border-box }
 body {
   --bg: #0a100f; --panel: #101a18; --fg: #dcece4; --accent: #78efab; --line: #294039;
@@ -54,7 +55,35 @@ aside { padding: 16px; background: var(--panel); border: 1px solid var(--line); 
 fieldset { margin: 12px 0 0; border: 1px solid var(--line); min-width: 0 }
 fieldset input:not([type=checkbox]), fieldset textarea { background: var(--bg) }
 fieldset label, small { display: block; margin-top: 8px }
-#setup { max-width: 710px; width: 100%; margin: auto; padding: 8px 4px; overflow: auto }
+#setup, .panel { max-width: 710px; width: 100%; margin: auto; padding: 8px 4px; overflow: auto }
+#account { max-width: 480px }
+#account label { display: block; margin: 12px 0 5px }
+#account input, #editName { width: 100% }
+#account .hint, #reader p { margin: 6px 0 12px; line-height: 1.6 }
+#account .row { margin-top: 16px }
+#account #authError, .danger, #saveState[data-error=true] { color: var(--error) }
+#authSwitch, #deleteAccount, #reconnect, #forgetFriend { margin-left: auto }
+#editProfile .actions { margin-top: 14px }
+#editProfile input + label { margin-top: 12px }
+.person, .avatar { display: inline-flex; align-items: center; gap: 10px; min-width: 0 }
+.person { text-align: left; overflow-wrap: anywhere }
+.person > span:last-child { display: flex; flex-direction: column; min-width: 0; line-height: 1.35 }
+.person .hint { margin: 0; font-size: 12px }
+.avatar {
+  justify-content: center; width: 42px; height: 42px; flex: none; overflow: hidden;
+  background: var(--line); color: var(--accent); border: 1px solid var(--line); border-radius: 50%;
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover }
+#myProfile { padding: 3px 8px; max-width: 36% }
+#myProfile .avatar { width: 32px; height: 32px }
+#saved { border-bottom: 1px dashed var(--line); padding-bottom: 12px; margin-top: 16px }
+h2 { font-size: 17px; margin: 0; flex: 1 }
+#findFriend { max-width: 290px; min-width: 13em; font-size: 13px }
+#friendList { max-height: 32vh; overflow-y: auto; margin-top: 12px }
+#friendList button { width: 100%; padding: 10px; margin-bottom: 5px }
+#friendList time { font-size: 12px; color: var(--dim); margin-left: auto; white-space: nowrap }
+#savedHint { margin: 6px 0 0 }
+#saveState { margin-left: auto }
 h1 { font-size: clamp(21px, 4vw, 29px); line-height: 1.2; margin: 20px 0 10px; letter-spacing: -0.045em }
 p { margin: 8px 0 20px }
 #pair > div, #submit, #fallback { margin-top: 16px }
@@ -63,10 +92,12 @@ p { margin: 8px 0 20px }
 #relayForm input { min-width: 13em }
 #privacy { margin: 24px 0 6px; border-top: 1px dashed var(--line); padding-top: 14px }
 #reset, #closePrefs, #lock { margin-left: auto }
-#chat { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 12px }
-#log { flex: 1; min-height: 50px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; border-left: 1px solid var(--line); padding: 0 12px }
-#log div { margin-bottom: 10px }
-#log img, video { max-width: 100%; max-height: 38vh; display: block; margin: 6px 0 }
+#chat, #reader { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 12px }
+.log { flex: 1; min-height: 50px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; border-left: 1px solid var(--line); padding: 0 12px }
+.log div { margin-bottom: 10px }
+.log time { font-size: 11px; color: var(--dim); padding-left: 10px; white-space: nowrap }
+.log img, video { max-width: 100%; max-height: 38vh; display: block; margin: 6px 0 }
+.divider { border-bottom: 1px dashed var(--line); color: var(--dim); font-size: 12px; padding: 4px 0 }
 #stage { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap }
 #stage:has(> [hidden] + [hidden] + [hidden]) { display: none }
 #local { max-width: 20%; max-height: 14vh }
@@ -82,6 +113,12 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
   button, select, input { padding: 7px }
   #status { order: 4; width: 100% }
   #compose input { min-width: 70px }
+  #mode { padding-left: 6px; font-size: 11px }
+  #myProfile { border: 0; background: none; padding: 0 }
+  #myProfile > span:last-child { display: none }
+  #friendList time { white-space: normal; text-align: right }
+  #reader .person { flex: 1; min-width: 120px }
+  #account #authSwitch { margin-left: 0 }
   footer span + span { display: none }
 }
 </style>
@@ -92,7 +129,9 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
     <div class="brand"><b>&gt;_</b> Low</div>
     <span id="mode">starting</span>
     <span id="status" role="status">○ offline</span>
+    <button id="myProfile" class="person" aria-label="Edit my profile" hidden></button>
     <button id="settings" aria-expanded="false" aria-controls="prefs">[ settings ]</button>
+    <button id="signOut" hidden>sign out</button>
   </header>
   <aside id="prefs" hidden>
     <div class="row">
@@ -100,7 +139,27 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
       <select id="theme"><option>mint</option><option>amber</option><option>ice</option><option>paper</option></select>
       <button id="closePrefs">done</button>
     </div>
-    <fieldset id="network">
+    <form id="editProfile" hidden>
+      <fieldset>
+        <legend>my profile</legend>
+        <div class="row">
+          <span id="editPreview" class="avatar"></span>
+          <button type="button" id="editPicture">choose photo</button>
+          <button type="button" id="editRemove">remove</button>
+          <input type="file" id="editFile" hidden accept="image/png,image/jpeg,image/webp">
+          <span id="editId" class="hint"></span>
+        </div>
+        <label for="editName">nickname</label>
+        <input id="editName" maxlength="36" autocomplete="off" placeholder="display name">
+        <label><input id="keepHistory" type="checkbox"> Save new messages, photos and videos here</label>
+        <small>Saved friends stay available when message saving is off. Your nickname, @id and picture are shared with the person you connect to.</small>
+        <div class="row actions">
+          <button id="saveProfile" class="primary">save changes</button>
+          <button type="button" class="danger" id="deleteAccount">delete local account</button>
+        </div>
+      </fieldset>
+    </form>
+    <fieldset id="network" hidden>
       <legend>WebRTC routing</legend>
       <label for="stun">STUN address · optional</label>
       <input id="stun" spellcheck="false" autocomplete="off" value="stun:stun.cloudflare.com:3478">
@@ -111,12 +170,57 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
         <input id="turnPass" type="password" placeholder="TURN credential" aria-label="TURN credential" autocomplete="off">
       </div>
       <label><input id="relayOnly" type="checkbox"> Use TURN only</label>
-      <small>Use your provider’s temporary TURN credentials. Both people should enable TURN only to avoid direct routes. Changes apply to the next connection. Only your theme is saved.</small>
+      <small>Use your provider’s temporary TURN credentials. Both people should enable TURN only to avoid direct routes. Routing settings last for this tab only.</small>
     </fieldset>
   </aside>
 
+  <section id="account" class="panel" hidden>
+    <b>01 / local account</b>
+    <h1 id="authTitle">Create account</h1>
+    <p class="hint" id="authHint"></p>
+    <form id="authForm" autocomplete="off">
+      <div id="newProfile">
+        <div class="row">
+          <span id="authPreview" class="avatar"></span>
+          <button type="button" id="authPicture">choose photo</button>
+          <button type="button" id="authRemove">remove</button>
+          <input type="file" id="authFile" hidden accept="image/png,image/jpeg,image/webp">
+          <span class="hint">optional</span>
+        </div>
+        <label for="nickname">nickname</label>
+        <input id="nickname" maxlength="36" autocomplete="off" placeholder="display name">
+      </div>
+      <label for="username">@id</label>
+      <input id="username" required maxlength="25" autocomplete="username" spellcheck="false" autocapitalize="off" placeholder="@your_id">
+      <small id="idHint">3–24 letters, numbers or underscores. Unique in this browser.</small>
+      <label for="password">local password</label>
+      <input id="password" required type="password" maxlength="256" autocomplete="new-password" placeholder="at least 10 characters">
+      <div id="confirmRow">
+        <label for="confirmPassword">repeat password</label>
+        <input id="confirmPassword" type="password" maxlength="256" autocomplete="new-password">
+      </div>
+      <p class="hint" id="authError" role="alert" hidden></p>
+      <div class="row actions">
+        <button id="authSubmit" class="primary">create account ↵</button>
+        <button type="button" id="authSwitch">sign in instead</button>
+      </div>
+    </form>
+    <div id="storageOff" hidden>
+      <p>Browser storage is unavailable. Allow site data in a regular browser window and reload to save chats.</p>
+      <button id="guest">continue without saving</button>
+    </div>
+  </section>
+
   <section id="setup" hidden>
     <div class="row"><b id="step">01 / Internet</b><button id="reset" hidden>start over</button></div>
+    <div id="saved" hidden>
+      <div class="row">
+        <h2>Saved chats</h2>
+        <input id="findFriend" placeholder="find @id or nickname" autocomplete="off" spellcheck="false" aria-label="Search saved chats">
+      </div>
+      <div id="friendList"></div>
+      <p class="hint" id="savedHint"></p>
+    </div>
     <h1 id="heading">Connect with a friend</h1>
     <p id="guide"></p>
     <div id="choices" class="row">
@@ -168,7 +272,27 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
     <div id="route" class="hint" role="status"></div>
   </section>
 
+  <section id="reader" hidden>
+    <div class="row">
+      <button id="readerBack">← chats</button>
+      <span class="person" id="readerPeer"></span>
+      <button id="reconnect" class="primary">reconnect</button>
+    </div>
+    <p class="hint" id="readerHint"></p>
+    <div class="row">
+      <button id="older">← older</button>
+      <button id="newer">newer →</button>
+      <span class="hint" id="pageNumber"></span>
+    </div>
+    <div id="historyLog" class="log" aria-label="Saved messages"></div>
+    <div class="row">
+      <button id="clearChat">clear messages</button>
+      <button id="forgetFriend" class="danger">forget friend</button>
+    </div>
+  </section>
+
   <section id="chat" hidden>
+    <div class="row"><span id="peer" class="person"></span><span id="saveState" class="hint" role="status"></span></div>
     <nav>
       <button id="voice">/voice</button>
       <button id="video">/video</button>
@@ -184,7 +308,7 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
       <video id="local" autoplay playsinline muted hidden></video>
       <audio id="sound" autoplay controls hidden></audio>
     </div>
-    <div id="log" role="log" aria-label="Conversation"></div>
+    <div id="log" class="log" role="log" aria-label="Conversation"></div>
     <form id="compose" class="row">
       <label for="msg">you $</label>
       <input id="msg" autocomplete="off" maxlength="16000" placeholder="type a message…">
@@ -195,7 +319,7 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
   </section>
   <footer>
     <span id="notice" role="status">Loading Low…</span>
-    <span>v0.3 · 1:1 · memory only</span>
+    <span id="version">v0.4 · 1:1</span>
   </footer>
 </main>
 <script>
@@ -577,6 +701,15 @@ const LowTransport = (() => {
     return 'low-relay1.' + crypto.randomUUID() + '.' + generateKey();
   }
 
+  function parseCode(code) {
+    if (typeof code !== 'string' || code.length > 160) throw Error('Invalid relay code.');
+    const [version, room, secret, ...extra] = code.replace(/\s/g, '').split('.');
+    if (version !== 'low-relay1' || !isNonce(room) || !/^[0-9a-f]{64}$/i.test(secret) || extra.length) {
+      throw Error('Paste a complete private relay code starting with low-relay1.');
+    }
+    return { room, secret };
+  }
+
   async function limitedBody(response, limit) {
     if (!response.ok) throw Error('Relay returned HTTP ' + response.status + '. Try a fresh relay code.');
     if (!response.body) throw Error('Empty relay response.');
@@ -645,11 +778,26 @@ const LowTransport = (() => {
       }
     }
 
-    async start(code) {
-      const [version, room, secret, ...extra] = code.replace(/\s/g, '').split('.');
-      if (version !== 'low-relay1' || !isNonce(room) || !/^[0-9a-f]{64}$/i.test(secret) || extra.length) {
-        throw Error('Paste a complete private relay code starting with low-relay1.');
+    // Both clients have already exchanged this dedicated credential inside
+    // a paired session. Use it only to deliver a fresh, one-session invite.
+    async resume(contact) {
+      const { room, secret } = parseCode(contact);
+      this.room = room;
+      const key = await importKey(secret);
+      const scope = 'contact/' + room;
+      let code;
+      if (this.role === 'host') {
+        code = relayCode();
+        await this.transfer('reconnect', await seal(key, scope, enc.encode(code)), 0, 240000);
+      } else {
+        const packet = await this.transfer('reconnect', undefined, 256, 240000);
+        code = dec.decode(await open(key, scope, packet));
       }
+      if (!this.closed) await this.start(code);
+    }
+
+    async start(code) {
+      const { room, secret } = parseCode(code);
       this.room = room;
       const key = await importKey(secret);
       const purpose = 'web-relay/' + room + '/';
@@ -738,7 +886,7 @@ const LowTransport = (() => {
   }
 
   async function getMode() {
-    if (window.location?.protocol === 'file:') return 'internet';
+    if (['file:', 'https:'].includes(window.location?.protocol)) return 'internet';
     const res = await fetch('/mode', { headers });
     if (!res.ok) throw Error('Local Low service unavailable.');
     return res.text();
@@ -770,7 +918,7 @@ const LowTransport = (() => {
             const packet = new Uint8Array(await res.arrayBuffer());
             cursor = Number(res.headers.get('X-Event'));
             if (kind !== 'spent' && !this.closed) {
-              await this.callbacks.receive(kind.replace(/^mine-/, ''), packet, kind.startsWith('mine-'));
+              await this.callbacks.receive(kind.replace(/^mine-/, ''), packet, kind.startsWith('mine-'), '', cursor);
             }
             delay = 0;
           }
@@ -796,8 +944,735 @@ const LowTransport = (() => {
   }
 
   return { MAX_MEDIA, MAX_INVITE, types, generateKey, importKey, Session, encodeInvite,
-    decodeInvite, rtcConfig, MediaLink, Direct, Tcp, WebRelay, relayCode, getMode, Assembler, Pipe };
+    decodeInvite, rtcConfig, MediaLink, Direct, Tcp, WebRelay, relayCode, parseCode, getMode,
+    seal, open, Assembler, Pipe };
 })();
+
+</script>
+<script>
+'use strict';
+
+// The browser stores authenticated records under opaque account and chat IDs.
+// The account password and its derived key live only in the open tab.
+const LowStorage = (() => {
+  const T = LowTransport;
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const DB = 'low-local-v1';
+  const json = value => enc.encode(JSON.stringify(value));
+  const parse = bytes => JSON.parse(dec.decode(bytes));
+  const hex = bytes => Array.from(bytes, v => v.toString(16).padStart(2, '0')).join('');
+
+  function handle(value) {
+    const id = String(value || '').trim().toLowerCase().replace(/^@/, '');
+    if (!/^[a-z0-9_]{3,24}$/.test(id)) throw Error('Use 3–24 letters a–z, digits or underscores for your @id.');
+    return '@' + id;
+  }
+
+  function profile(value) {
+    const id = handle(value?.id);
+    const name = typeof value.name === 'string' ? value.name.trim() : '';
+    if (name.length > 36 || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(name)) {
+      throw Error('Choose a nickname of up to 36 characters on one line.');
+    }
+    const photo = value.photo || '';
+    if (typeof photo !== 'string' || (photo && (photo.length > 48000 ||
+        !/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+=*$/.test(photo)))) {
+      throw Error('Invalid profile picture. Try another image.');
+    }
+    // Never pass through unrecognized properties, local preferences or keys.
+    return { id, name: name || id.slice(1), photo };
+  }
+
+  async function digest(text) {
+    return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(text))));
+  }
+
+  async function passwordKey(password, salt) {
+    const material = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({
+      name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256'
+    }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt','decrypt']);
+  }
+
+  // Keep cryptography outside IndexedDB transactions. Resolve writes only
+  // after commit, including quota checks, and update a thread atomically.
+  function database(name = DB) {
+    return new Promise((resolve, reject) => {
+      const request = window.indexedDB.open(name, 1);
+      let blocked = false;
+      request.onblocked = () => {
+        blocked = true;
+        reject(Error('Close other Low tabs and reload.'));
+      };
+      request.onupgradeneeded = () => request.result.createObjectStore('data');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        if (blocked) { db.close(); return; }
+        db.onversionchange = () => db.close();
+        const range = (prefix, before) => window.IDBKeyRange.bound(prefix, before || prefix + '\uffff', false, true);
+        function transaction(mode, run) {
+          return new Promise((done, fail) => {
+            const tx = db.transaction('data', mode);
+            let result;
+            tx.oncomplete = () => done(result);
+            tx.onabort = () => fail(tx.error || Error('Storage write cancelled.'));
+            try { run(tx.objectStore('data'), v => { result = v; }, tx); }
+            catch (e) { tx.abort(); fail(e); }
+          });
+        }
+        resolve({
+          close: () => db.close(),
+          get: key => transaction('readonly', (s, set) => {
+            const req = s.get(key);
+            req.onsuccess = () => set(req.result);
+          }),
+          list: (prefix, before, limit = Infinity, budget = Infinity) => transaction('readonly', (s, set) => {
+            const result = { rows: [], more: false };
+            set(result);
+            const req = s.openCursor(range(prefix, before), 'prev');
+            req.onsuccess = () => {
+              const cursor = req.result;
+              if (!cursor) return;
+              if (result.rows.length >= limit || (result.rows.length && cursor.value.byteLength > budget)) {
+                result.more = true;
+                return;
+              }
+              result.rows.push([cursor.key, cursor.value]);
+              budget -= cursor.value.byteLength || 0;
+              cursor.continue();
+            };
+          }),
+          write: (operations, owner) => transaction('readwrite', (s, _, tx) => {
+            function apply() {
+              for (const [action, key, value] of operations) {
+                if (action === 'clear') s.delete(range(key));
+                else if (action === 'delete') s.delete(key);
+                else if (action === 'add') s.add(value, key);
+                else s.put(value, key);
+              }
+            }
+            if (!owner) return apply();
+            // Atomically reject stale tabs after deletion or re-registration.
+            const req = s.get(owner.accountId);
+            req.onsuccess = () => {
+              const salt = req.result?.salt;
+              if (!salt || salt.length !== owner.salt.length || !salt.every((b,i) => b === owner.salt[i])) {
+                tx.abort();
+                return;
+              }
+              apply();
+            };
+          })
+        });
+      };
+    });
+  }
+
+  async function account(db, id, password, create) {
+    id = handle(id);
+    const accountId = 'account/' + await digest('Low/account/1/' + id);
+    const saved = await db.get(accountId);
+    if (create && saved) throw Error('That @id already exists here. Choose sign in.');
+    if (create && password.length < 10) throw Error('Choose a password with at least 10 characters.');
+    const invalid = 'Incorrect @id or password for this browser.';
+    if (!create && !saved) throw Error(invalid);
+    const salt = saved?.salt || crypto.getRandomValues(new Uint8Array(16));
+    const owner = { accountId, salt };
+    const key = await passwordKey(password, salt);
+    const encrypt = (label, bytes) => T.seal(key, 'local/' + label, bytes);
+    const decrypt = (label, bytes) => T.open(key, 'local/' + label, bytes);
+    let me;
+    async function saveUser(user, fresh) {
+      const body = await encrypt(accountId, json(user));
+      await db.write([[fresh ? 'add' : 'put', accountId, { salt, body }]], fresh ? null : owner);
+      me = user;
+    }
+    if (create) {
+      await saveUser({ ...profile({ ...create, id }), owner: crypto.randomUUID(), history: true }, true);
+    } else {
+      try {
+        me = parse(await decrypt(accountId, saved.body));
+        if (me.id !== id || !me.owner) throw Error();
+        profile(me);
+      } catch { throw Error(invalid); }
+    }
+
+    const contacts = 'people/' + me.owner + '/';
+    const prefix = chat => 'chat/' + me.owner + '/' + chat.id + '/';
+    let sequence = 0;
+    async function save(chat, entry) {
+      const label = contacts + chat.id;
+      const changes = [['put', label, await encrypt(label, json(chat))]];
+      if (entry && me.history) {
+        const { type, mine, data, time } = entry;
+        const typeId = T.types.indexOf(type);
+        if (typeId < 0 || type === 'signal' || data.length > T.MAX_MEDIA) throw Error('Invalid history entry.');
+        // Sort even multiple events from one millisecond. Random suffixes
+        // prevent simultaneous tabs from replacing each other's messages.
+        sequence = Math.max(sequence + 1, time * 1024);
+        const slot = prefix(chat) + String(sequence).padStart(16, '0') + '-' + crypto.randomUUID();
+        const bytes = new Uint8Array(10 + data.length);
+        new DataView(bytes.buffer).setFloat64(0, time);
+        bytes[8] = Number(mine);
+        bytes[9] = typeId;
+        bytes.set(data, 10);
+        changes.push(['add', slot, await encrypt(slot, bytes)]);
+      }
+      await db.write(changes, owner);
+    }
+
+    async function list() {
+      const { rows } = await db.list(contacts);
+      const friends = [];
+      let unreadable = 0;
+      for (const [label, body] of rows) {
+        try {
+          const chat = parse(await decrypt(label, body));
+          if (contacts + chat.id !== label || !['host','guest'].includes(chat.role)) throw Error();
+          if (chat.peer) chat.peer = profile(chat.peer);
+          if (chat.secret) T.parseCode(chat.secret);
+          friends.push(chat);
+        } catch { unreadable++; }
+      }
+      return { friends: friends.sort((a,b) => b.updated - a.updated), unreadable };
+    }
+
+    async function read(chat, before) {
+      const start = prefix(chat);
+      if (before && !before.startsWith(start)) throw Error('Wrong history page.');
+      const { rows, more } = await db.list(start, before, 50, 2 * T.MAX_MEDIA);
+      const entries = [];
+      for (const [slot, body] of rows.reverse()) {
+        const bytes = await decrypt(slot, body);
+        const type = T.types[bytes[9]];
+        if (bytes.length < 10 || !type || type === 'signal' || bytes[8] > 1) throw Error('Damaged saved message.');
+        entries.push({
+          mine: Boolean(bytes[8]), type, time: new DataView(bytes.buffer, bytes.byteOffset).getFloat64(0),
+          data: bytes.subarray(10)
+        });
+      }
+      return { entries, older: more ? rows[0][0] : null };
+    }
+
+    return {
+      get user() { return me; },
+      update: (value, history) => saveUser({ ...profile({ ...value, id }), owner: me.owner, history }, false),
+      save, list, read,
+      clear: chat => db.write([['clear', prefix(chat)]], owner),
+      forget: chat => db.write([['clear', prefix(chat)], ['delete', contacts + chat.id]], owner),
+      erase: () => db.write([['clear', contacts], ['clear', 'chat/' + me.owner + '/'], ['delete', accountId]], owner)
+    };
+  }
+  return { database, account, handle, profile, digest };
+})();
+
+</script>
+<script>
+'use strict';
+
+function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut }) {
+  const T = LowTransport, S = LowStorage;
+  const text = new TextDecoder();
+  let db, vault, me, creating, thread, viewed;
+  let friends = [], pages = [], older, pageRevision = 0;
+  let writing = Promise.resolve(), pending = 0, saveError = '';
+  let live = false, guest = false, atHome = false, internet = false;
+  const guard = fn => async event => {
+    try { await fn(event); } catch (e) { report(e); }
+  };
+
+  function avatar(element, person) {
+    element.replaceChildren();
+    if (person?.photo) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = person.photo;
+      element.append(img);
+    } else {
+      element.textContent = Array.from(person?.name || '?')[0].toUpperCase();
+    }
+  }
+
+  function identity(element, person, suffix = '') {
+    const face = document.createElement('span');
+    face.className = 'avatar';
+    avatar(face, person);
+    const label = document.createElement('span');
+    const name = document.createElement('b');
+    name.textContent = person?.name || 'Friend';
+    const id = document.createElement('span');
+    id.className = 'hint';
+    id.textContent = (person?.id || 'private chat') + suffix;
+    label.append(name, id);
+    element.replaceChildren(face, label);
+  }
+
+  // Decode local raster files and share a small square JPEG. No filenames,
+  // external URLs or original EXIF data go into the profile.
+  function picture(prefix, submit) {
+    const file = $(prefix + 'File');
+    let photo = '', revision = 0;
+    function set(value, name) {
+      revision++;
+      photo = value;
+      avatar($(prefix + 'Preview'), { photo, name });
+      $(prefix + 'Remove').hidden = !photo;
+      $(submit).disabled = false;
+    }
+    $(prefix + 'Remove').onclick = () => set('', '?');
+    $(prefix + 'Picture').onclick = () => file.click();
+    file.onchange = guard(async () => {
+      const input = file.files[0];
+      file.value = '';
+      if (!input) return;
+      if (!['image/png','image/jpeg','image/webp'].includes(input.type) || input.size > 8 * 1024 * 1024) {
+        throw Error('Choose a PNG, JPEG or WebP up to 8 MiB.');
+      }
+      const current = ++revision;
+      $(submit).disabled = true;
+      let image;
+      try {
+        image = await createImageBitmap(input);
+        if (revision !== current) return;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 96;
+        const side = Math.min(image.width, image.height);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#101a18';
+        ctx.fillRect(0, 0, 96, 96);
+        ctx.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 96, 96);
+        set(canvas.toDataURL('image/jpeg', 0.84));
+      } catch {
+        throw Error('Could not read the picture. Choose a different image.');
+      } finally {
+        image?.close();
+        if (revision === current) $(submit).disabled = false;
+      }
+    });
+    return { set, get: () => photo };
+  }
+
+  const registration = picture('auth', 'authSubmit');
+  const editing = picture('edit', 'saveProfile');
+
+  function auth(create) {
+    creating = create;
+    $('authTitle').textContent = create ? 'Create account' : 'Sign in';
+    $('authHint').textContent = create
+      ? 'This account lives in this browser. Your password encrypts saved chats and friends. Low cannot reset it.'
+      : 'Use the same browser and address where you created your local account.';
+    $('authSubmit').textContent = create ? 'create account ↵' : 'sign in ↵';
+    $('authSwitch').textContent = create ? 'sign in instead' : 'create account';
+    $('newProfile').hidden = $('idHint').hidden = $('confirmRow').hidden = !create;
+    $('confirmPassword').required = create;
+    $('password').autocomplete = create ? 'new-password' : 'current-password';
+    $('password').placeholder = create ? 'at least 10 characters' : 'your local password';
+    $('password').value = $('confirmPassword').value = '';
+    $('authError').hidden = true;
+    registration.set('', '?');
+  }
+  $('authSwitch').onclick = () => auth(!creating);
+
+  function drawMe() {
+    identity($('myProfile'), me);
+    $('myProfile').hidden = $('editProfile').hidden = guest;
+    $('signOut').hidden = false;
+    $('signOut').textContent = guest ? 'exit guest' : 'sign out';
+    $('editName').value = me.name;
+    $('keepHistory').checked = me.history;
+    $('editId').textContent = me.id;
+    editing.set(me.photo, me.name);
+    $('version').textContent = 'v0.4 · ' + (me.history ? 'local history' : 'history off');
+  }
+
+  async function loadFriends() {
+    if (!vault) return;
+    const result = await vault.list();
+    friends = result.friends;
+    if (result.unreadable) note('A damaged saved chat could not be opened.', true);
+  }
+
+  function signedIn() {
+    $('account').hidden = true;
+    $('username').value = $('nickname').value = '';
+    registration.set('', '?');
+    drawMe();
+    showSettings(false);
+    enter();
+  }
+
+  $('guest').onclick = () => {
+    if (db) return;
+    guest = true;
+    me = { id: '@guest_' + crypto.randomUUID().slice(0, 6), name: 'Guest', photo: '', history: false };
+    signedIn();
+  };
+  $('authForm').onsubmit = async event => {
+    event.preventDefault();
+    if (!db || $('authSubmit').disabled || me) return;
+    $('authSubmit').disabled = $('authSwitch').disabled = true;
+    $('authError').hidden = true;
+    try {
+      const password = $('password').value;
+      if (creating && password !== $('confirmPassword').value) throw Error('Passwords do not match.');
+      note(creating ? 'Creating local account…' : 'Opening saved chats…');
+      vault = await S.account(db, $('username').value, password,
+        creating ? { name: $('nickname').value, photo: registration.get() } : null);
+      await loadFriends();
+      me = vault.user;
+      signedIn();
+    } catch (e) {
+      vault = null;
+      me = null;
+      $('authError').textContent = e.name === 'QuotaExceededError' ? 'Browser storage is full.' : e.message;
+      $('authError').hidden = false;
+      note('Could not open account.', true);
+    } finally {
+      $('password').value = $('confirmPassword').value = '';
+      $('authSubmit').disabled = $('authSwitch').disabled = false;
+    }
+  };
+  $('myProfile').onclick = () => {
+    showSettings(true);
+    $('editName').focus();
+  };
+  $('signOut').onclick = guard(() => signOut(false));
+  $('deleteAccount').onclick = guard(async () => {
+    if (!vault || !atHome || !window.confirm('Delete ' + me.id + ', all saved chats and all friend connections from this browser? This cannot be undone.')) return;
+    await signOut(true);
+  });
+
+  async function init() {
+    $('account').hidden = false;
+    $('authForm').hidden = true;
+    $('storageOff').hidden = true;
+    try {
+      db = await S.database();
+      auth(!(await db.list('account/', null, 1)).rows.length);
+      $('authForm').hidden = false;
+      note('Private account · stored on this device');
+    } catch {
+      db?.close();
+      db = null;
+      $('authTitle').textContent = 'Storage unavailable';
+      $('storageOff').hidden = false;
+      note('Local accounts need browser storage.', true);
+    }
+  }
+
+  function revoke(row) {
+    const media = row.querySelector('img,video');
+    if (media) URL.revokeObjectURL(media.src);
+  }
+
+  function empty(log) {
+    for (const row of log.children) revoke(row);
+    log.replaceChildren();
+    log.dataset.bytes = 0;
+  }
+
+  function append(log, { mine, type, data, time }) {
+    const row = document.createElement('div');
+    const author = document.createElement('b');
+    author.textContent = mine ? 'you > ' : 'peer > ';
+    row.append(author);
+    if (type === 'text') {
+      row.append(text.decode(data));
+    } else {
+      const media = document.createElement(type.startsWith('image/') ? 'img' : 'video');
+      media.controls = true;
+      media.preload = 'metadata';
+      media.src = URL.createObjectURL(new Blob([data], { type }));
+      media.onload = media.onloadedmetadata = () => { log.scrollTop = log.scrollHeight; };
+      row.append(media);
+    }
+    const stamp = document.createElement('time');
+    const date = new Date(time);
+    stamp.dateTime = date.toISOString();
+    stamp.textContent = date.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+    row.append(stamp);
+    let bytes = Number(log.dataset.bytes || 0) + data.length;
+    row.dataset.bytes = data.length;
+    log.append(row);
+    while (log.children.length > 100 || bytes > 4 * T.MAX_MEDIA) {
+      const old = log.firstChild;
+      revoke(old);
+      bytes -= Number(old.dataset.bytes || 0);
+      old.remove();
+    }
+    log.dataset.bytes = bytes;
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function showFriends() {
+    const list = $('friendList');
+    list.replaceChildren();
+    $('saved').hidden = !atHome || !friends.length;
+    if ($('saved').hidden) return;
+    const search = $('findFriend').value.trim().toLowerCase();
+    for (const chat of friends) {
+      const who = chat.peer;
+      if (search && ![who?.name, who?.id].some(s => s?.toLowerCase().includes(search))) continue;
+      const button = document.createElement('button');
+      button.className = 'person';
+      identity(button, who, ' · ' + chat.id.slice(0, 6));
+      const date = document.createElement('time');
+      date.textContent = new Date(chat.updated).toLocaleDateString();
+      button.append(date);
+      button.onclick = guard(() => openReader(chat));
+      list.append(button);
+    }
+    $('savedHint').textContent = list.children.length
+      ? 'Open a chat to read it or reconnect. Pair once with a new friend below.'
+      : 'No saved friend matches. Pair with a private invite or relay code first.';
+  }
+  $('findFriend').oninput = showFriends;
+
+  function landing(visible, canReconnect) {
+    atHome = visible;
+    internet = canReconnect;
+    $('deleteAccount').disabled = !visible;
+    showFriends();
+  }
+
+  async function page() {
+    const rev = ++pageRevision;
+    const log = $('historyLog');
+    $('older').disabled = $('newer').disabled = true;
+    let result;
+    try { result = await vault.read(viewed, pages.at(-1)); }
+    catch {
+      if (rev !== pageRevision) return;
+      empty(log);
+      log.textContent = 'Could not open this page of saved messages. You can still reconnect.';
+      $('pageNumber').textContent = '';
+      $('clearChat').disabled = false;
+      $('newer').disabled = pages.length === 1;
+      return;
+    }
+    if (rev !== pageRevision) return;
+    empty(log);
+    older = result.older;
+    $('older').disabled = !older;
+    $('newer').disabled = pages.length === 1;
+    $('pageNumber').textContent = 'page ' + pages.length;
+    $('clearChat').disabled = !result.entries.length;
+    if (!result.entries.length) log.textContent = 'No saved messages.';
+    for (const entry of result.entries) append(log, entry);
+    log.scrollTop = log.scrollHeight;
+  }
+  $('older').onclick = guard(async () => { if (older) { pages.push(older); await page(); } });
+  $('newer').onclick = guard(async () => { if (pages.length > 1) { pages.pop(); await page(); } });
+
+  async function openReader(chat) {
+    if (!atHome) return;
+    viewed = chat;
+    pages = [null];
+    $('setup').hidden = true;
+    $('reader').hidden = false;
+    identity($('readerPeer'), chat.peer, ' · ' + chat.id.slice(0, 6));
+    $('reconnect').hidden = !internet || !chat.secret || !chat.remembered;
+    $('readerHint').textContent = !internet
+      ? 'Open Low in Internet mode at the same address for one-click reconnection.'
+      : $('reconnect').hidden ? 'To enable reconnect, pair once with a friend who has a local account on Low 0.4 or newer.'
+      : 'Both people choose reconnect here. Low uses ppng.io for encrypted chat. It sees IPs, timing, sizes and a repeat connection ID. Calls use WebRTC.';
+    empty($('historyLog'));
+    await page();
+  }
+
+  function leaveReader() {
+    pageRevision++;
+    empty($('historyLog'));
+    $('reader').hidden = true;
+    $('setup').hidden = false;
+    viewed = null;
+    showFriends();
+  }
+  $('readerBack').onclick = leaveReader;
+  $('reconnect').onclick = guard(async () => {
+    if (!viewed || $('reconnect').hidden || $('reconnect').disabled) return;
+    const chat = viewed;
+    $('reconnect').disabled = true;
+    try {
+      const { entries } = await vault.read(chat).catch(() => ({ entries: [] }));
+      if (viewed !== chat) return;
+      leaveReader();
+      await resume(chat, entries);
+    } finally { $('reconnect').disabled = false; }
+  });
+  $('clearChat').onclick = guard(async () => {
+    const chat = viewed;
+    if (!chat || !window.confirm('Clear saved messages and media on this device? You can still reconnect.')) return;
+    await vault.clear(chat);
+    if (viewed === chat) { pages = [null]; await page(); }
+  });
+  $('forgetFriend').onclick = guard(async () => {
+    const chat = viewed;
+    if (!chat || !window.confirm('Forget this friend and delete their saved messages here? You will need to pair again.')) return;
+    await vault.forget(chat);
+    friends = friends.filter(f => f.id !== chat.id);
+    if (viewed === chat) leaveReader();
+    showFriends();
+  });
+
+  function showSave() {
+    $('saveState').dataset.error = String(!!saveError);
+    $('saveState').textContent = saveError || (pending ? 'saving…' : !me?.history ? 'history off'
+      : thread?.remembered ? 'saved · reconnect ready' : 'local history');
+  }
+
+  function persist(entry) {
+    if (!vault || !thread) return Promise.resolve(false);
+    const chat = { ...thread };
+    const account = vault;
+    const message = me.history ? entry : undefined;
+    pending++;
+    showSave();
+    writing = writing.then(async () => {
+      try {
+        await account.save(chat, message);
+        return true;
+      } catch (e) {
+        saveError = e.name === 'QuotaExceededError' ? 'storage full · some items not saved' : 'could not save locally';
+        note('Chat is still open. Check available browser storage before leaving.', true);
+        return false;
+      } finally {
+        pending--;
+        showSave();
+      }
+    });
+    return writing;
+  }
+
+  // Never look up or merge a thread by a self-asserted nickname or handle.
+  // Resume only from a local saved pairing. A new invite makes a new thread.
+  function begin(role, existing, entries = []) {
+    if (thread) return;
+    thread = existing ? { ...existing } : {
+      id: crypto.randomUUID(), role, peer: null, updated: Date.now(), remembered: false
+    };
+    if (vault && role === 'host' && !thread.secret) thread.secret = T.relayCode();
+    identity($('peer'), thread.peer);
+    empty($('log'));
+    for (const entry of entries) append($('log'), entry);
+    if (entries.length) {
+      const divider = document.createElement('div');
+      divider.textContent = 'current session';
+      divider.className = 'divider';
+      $('log').append(divider);
+    }
+    showSave();
+  }
+
+  async function tcp(role, key) {
+    const id = await S.digest('Low/local/TCP/' + role + '/' + key.trim().toLowerCase());
+    const existing = friends.find(chat => chat.tcp === id);
+    begin(role, existing);
+    thread.tcp = id;
+  }
+
+  function announce() {
+    if (!thread || !live) return;
+    const payload = { action: 'profile', version: 1, user: S.profile(me) };
+    if (vault && thread.role === 'host') payload.contact = thread.secret;
+    signal(payload).catch(report);
+  }
+
+  function connected(role) {
+    begin(role);
+    live = true;
+    atHome = false;
+    $('deleteAccount').disabled = true;
+    // Keep outgoing profile delivery independent of incoming relay reads.
+    announce();
+  }
+
+  async function control(message, role) {
+    if (message.action !== 'profile' && message.action !== 'remembered') return false;
+    begin(role);
+    const chat = thread;
+    if (message.action === 'remembered') {
+      if (vault && role === 'host' && chat.secret && message.room === T.parseCode(chat.secret).room) {
+        chat.remembered = true;
+        await persist();
+      }
+      return true;
+    }
+    if (message.version !== 1) return true;
+    const peer = S.profile(message.user);
+    if (chat.peer && chat.peer.id !== peer.id) {
+      note('The saved @id changed. Pair again to add a different account.', true);
+      return true;
+    }
+    chat.peer = peer;
+    identity($('peer'), peer);
+    let room;
+    if (vault && role === 'guest' && message.contact) {
+      room = T.parseCode(message.contact).room;
+      if (chat.secret && chat.secret !== message.contact) throw Error('This friend needs a new pairing.');
+      chat.secret = message.contact;
+      chat.remembered = true;
+    }
+    const ok = await persist();
+    if (room && ok && thread === chat) signal({ action: 'remembered', room }).catch(report);
+    return true;
+  }
+
+  function display(role, mine, type, data, cursor) {
+    begin(role);
+    const entry = { mine, type, data, time: Date.now() };
+    append($('log'), entry);
+    // Rust can replay its in-memory packet buffer after the local tab locks.
+    if (cursor && cursor <= (thread.cursor || 0)) return;
+    if (cursor) thread.cursor = cursor;
+    thread.updated = entry.time;
+    return persist(entry);
+  }
+
+  $('editProfile').onsubmit = guard(async event => {
+    event.preventDefault();
+    if (!vault || $('saveProfile').disabled) return;
+    $('saveProfile').disabled = true;
+    try {
+      await vault.update({ name: $('editName').value, photo: editing.get() }, $('keepHistory').checked);
+      me = vault.user;
+      drawMe();
+      showSave();
+      announce();
+      showSettings(false);
+      note('Profile saved on this device.');
+    } finally { $('saveProfile').disabled = false; }
+  });
+
+  function leave() {
+    live = false;
+    thread = null;
+    empty($('log'));
+    $('peer').replaceChildren();
+    $('msg').value = '';
+    $('file').value = '';
+    $('findFriend').value = '';
+    $('saveState').textContent = saveError = '';
+  }
+
+  async function finish(erase) {
+    await writing;
+    if (erase && vault) await vault.erase();
+    db?.close();
+    vault = me = thread = viewed = null;
+    friends = [];
+    empty($('historyLog'));
+    leave();
+  }
+
+  return {
+    init, begin, connected, control, display, tcp, landing, leave, finish, announce,
+    offline: () => { live = false; },
+    pending: () => !!pending,
+    async refresh() { await writing; leave(); await loadFriends(); }
+  };
+}
 
 </script>
 <script>
@@ -1066,8 +1941,7 @@ function LowCalls({ $, signal, media, config, report, note }) {
   let connected = false;
   let online = false;
   let sendingFile = false;
-  let probe, presenceTimer, lastAck;
-  let logBytes = 0;
+  let probe, presenceTimer, lastAck, remoteTab, tabId;
 
   function note(message, error = false) {
     $('notice').textContent = message;
@@ -1101,7 +1975,7 @@ function LowCalls({ $, signal, media, config, report, note }) {
   }
 
   function showPrivacy() {
-    if (['relay','code','joining'].includes(step)) {
+    if (['relay','code','joining','reconnect'].includes(step)) {
       $('privacy').textContent = 'Creating or joining contacts ppng.io. It sees IPs, timing and sizes. Low encrypts messages and files in your browser. Calls use WebRTC, may reveal your IP to your friend and may need TURN.';
       return;
     }
@@ -1123,6 +1997,7 @@ function LowCalls({ $, signal, media, config, report, note }) {
 
   function stage(next) {
     step = next;
+    home.landing(['pick','unlock'].includes(step), mode === 'internet');
     showPrivacy();
     $('download').hidden = mode !== 'internet' || window.location?.protocol !== 'http:' || step !== 'pick';
     $('fallback').hidden = !['pick','failed','reply'].includes(step);
@@ -1151,7 +2026,9 @@ function LowCalls({ $, signal, media, config, report, note }) {
     $('inLabel').textContent = host ? 'Friend’s reply' : 'Friend’s invite';
     $('copy').textContent = host ? 'copy invite' : 'copy reply';
     if (step === 'pick') {
-      guide('Connect with a friend', 'You can be on different networks. One person creates the invite. The other sends a reply. Keep both tabs open.', '01 / Internet');
+      guide('Pair with a friend', 'Use Relay chat for a single private code, or exchange a direct invite and reply. Both of you keep Low open.', '02 / Internet');
+    } else if (step === 'reconnect') {
+      guide('Waiting for your friend…', 'Ask your friend to open your saved chat and click reconnect too. Leave both tabs open. This attempt lasts up to four minutes.', '03 / saved friend');
     } else if (step === 'relay') {
       guide('Relay chat', 'Choose one person to create a private code. The other person pastes it here. No reply or TURN account is needed for messages, photos or videos.', '01 / HTTPS relay');
     } else if (step === 'code') {
@@ -1221,17 +2098,24 @@ function LowCalls({ $, signal, media, config, report, note }) {
       if (link !== current) throw Error('Session changed. Try again.');
       await current.send(packet);
     }
-    if (type !== 'signal' && mode === 'internet') display(true, type, data);
+    if (type !== 'signal' && mode === 'internet' && link === current) {
+      await home.display(session.role, true, type, data);
+    }
   }
   const signal = value => send('signal', enc.encode(JSON.stringify(value)));
   const calls = LowCalls({
     $, signal, media: () => link?.media, config, note, report
+  });
+  const home = LowHome({
+    $, note, report, signal, enter, showSettings, signOut,
+    resume: (chat, entries) => beginRelay(chat.role === 'host', chat, entries)
   });
 
   function accepted() {
     clearTimeout(connectTimer);
     status(true, 'connected');
     if ($('chat').hidden) showChat();
+    home.connected(session.role);
     note(link instanceof T.WebRelay
       ? 'Encrypted relay chat · calls use WebRTC and may need TURN'
       : 'Encrypted session ready');
@@ -1242,6 +2126,7 @@ function LowCalls({ $, signal, media, config, report, note }) {
     clearInterval(presenceTimer);
     probe = null;
     if (!up) {
+      home.offline();
       calls.finish(false);
       status(false, 'waiting for friend');
       return;
@@ -1258,23 +2143,31 @@ function LowCalls({ $, signal, media, config, report, note }) {
         status(false, 'waiting for browser');
       }
       if (!probe) probe = crypto.randomUUID();
-      await signal({ action: 'probe', id: probe });
+      if (!tabId) tabId = crypto.randomUUID();
+      await signal({ action: 'probe', id: probe, tab: tabId });
     }
     check().catch(report);
     presenceTimer = setInterval(() => check().catch(report), 12000);
   }
 
-  async function receive(kind, packet, mine, scope) {
-    const message = await session.unpack(kind, packet, mine, scope);
-    if (!message) return;
+  async function receive(kind, packet, mine, scope, cursor) {
+    const active = session;
+    if (!active) return;
+    const message = await active.unpack(kind, packet, mine, scope);
+    if (!message || session !== active) return;
     const { type, data } = message;
     if (type !== 'signal') {
-      display(mine, type, data);
+      await home.display(active.role, mine, type, data, cursor);
       return;
     }
     const s = JSON.parse(dec.decode(data));
+    if (await home.control(s, active.role)) return;
     if (mode !== 'internet' && s.action === 'probe' && connected) {
       await signal({ action: 'ack', id: s.id });
+      if (typeof s.tab === 'string' && s.tab !== remoteTab) {
+        remoteTab = s.tab;
+        if (online) home.announce();
+      }
     } else if (mode !== 'internet' && s.action === 'ack' && probe && s.id === probe) {
       lastAck = Date.now();
       probe = null;
@@ -1289,7 +2182,8 @@ function LowCalls({ $, signal, media, config, report, note }) {
     connection(false);
     if ($('chat').hidden) {
       clearPair();
-      stage(link instanceof T.WebRelay ? 'relay' : 'failed');
+      home.leave();
+      stage(step === 'reconnect' ? 'pick' : link instanceof T.WebRelay ? 'relay' : 'failed');
     }
     status(false, 'disconnected');
     report(error);
@@ -1311,6 +2205,7 @@ function LowCalls({ $, signal, media, config, report, note }) {
     link?.close();
     link = null;
     session = null;
+    home.leave();
     clearPair();
     stage('pick');
     status(false, 'standby');
@@ -1323,14 +2218,15 @@ function LowCalls({ $, signal, media, config, report, note }) {
     note('Choose create or join. Keep the code private.');
   };
 
-  async function beginRelay(host) {
-    if (step !== 'relay') return;
-    const code = host ? T.relayCode() : $('joinCode').value;
+  async function beginRelay(host, saved, entries) {
+    if (step !== (saved ? 'pick' : 'relay')) return;
+    const code = saved ? null : host ? T.relayCode() : $('joinCode').value;
     $('joinCode').value = '';
-    if (host) $('key').value = code;
-    stage(host ? 'code' : 'joining');
+    if (saved) home.begin(saved.role, saved, entries);
+    else if (host) $('key').value = code;
+    stage(saved ? 'reconnect' : host ? 'code' : 'joining');
     status(false, 'pairing');
-    note(host ? 'Waiting for your friend…' : 'Verifying code…');
+    note(saved ? 'Reconnecting through ppng.io…' : host ? 'Waiting for your friend…' : 'Verifying code…');
     const current = new T.WebRelay(host ? 'host' : 'guest', {
       ready: confirmed => {
         if (link !== current) return;
@@ -1342,8 +2238,13 @@ function LowCalls({ $, signal, media, config, report, note }) {
       failed: err => { if (link === current) failed(err); }
     });
     link = current;
-    try { await current.start(code); }
-    catch (e) { current.fail(e); }
+    try {
+      if (saved) await current.resume(saved.secret);
+      else await current.start(code);
+    } catch (e) {
+      current.fail(saved && e.message.includes('timed out')
+        ? Error('Reconnect timed out. Both people should choose reconnect again.') : e);
+    }
   }
   $('makeCode').onclick = attempt(() => beginRelay(true));
   $('relayForm').onsubmit = attempt(event => {
@@ -1425,6 +2326,8 @@ function LowCalls({ $, signal, media, config, report, note }) {
       } else if (step === 'unlock') {
         const key = await T.importKey($('key').value);
         session = new T.Session(mode.endsWith('-host') ? 'host' : 'guest', key);
+        await home.tcp(session.role, $('key').value);
+        home.landing(false, false);
         link = new T.Tcp({ receive, status: connection, error: report });
         showChat();
         status(false, 'waiting for friend');
@@ -1472,34 +2375,6 @@ function LowCalls({ $, signal, media, config, report, note }) {
     note('File loaded');
   });
 
-  function display(mine, type, data) {
-    const log = $('log');
-    const row = document.createElement('div');
-    const author = document.createElement('b');
-    author.textContent = mine ? 'you > ' : 'peer > ';
-    row.append(author);
-    if (type === 'text') {
-      row.append(dec.decode(data));
-    } else {
-      const media = document.createElement(type.startsWith('image/') ? 'img' : 'video');
-      media.controls = true;
-      media.src = URL.createObjectURL(new Blob([data], { type }));
-      media.onload = media.onloadedmetadata = () => { log.scrollTop = log.scrollHeight; };
-      row.append(media);
-    }
-    logBytes += data.length;
-    row.dataset.bytes = data.length;
-    log.append(row);
-    while (log.children.length > 100 || logBytes > 4 * T.MAX_MEDIA) {
-      const old = log.firstChild;
-      const media = old.querySelector('img,video');
-      if (media) URL.revokeObjectURL(media.src);
-      logBytes -= Number(old.dataset.bytes);
-      old.remove();
-    }
-    log.scrollTop = log.scrollHeight;
-  }
-
   $('compose').onsubmit = attempt(async event => {
     event.preventDefault();
     const text = $('msg').value;
@@ -1534,15 +2409,43 @@ function LowCalls({ $, signal, media, config, report, note }) {
     clearTimeout(connectTimer);
     calls.finish(false);
     link?.close();
+    link = session = remoteTab = tabId = null;
+    connected = online = false;
+    home.offline();
     clearPair();
     $('turnUser').value = $('turnPass').value = '';
   }
-  $('lock').onclick = () => {
+  async function signOut(erase) {
     close();
-    location.reload();
-  };
+    $('signOut').disabled = $('deleteAccount').disabled = true;
+    try {
+      await home.finish(erase);
+      location.reload();
+    } finally { $('signOut').disabled = $('deleteAccount').disabled = false; }
+  }
+  $('lock').onclick = attempt(async () => {
+    if (mode !== 'internet') return signOut(false);
+    close();
+    status(false, 'disconnecting');
+    $('chat').hidden = true;
+    await home.refresh();
+    $('network').disabled = false;
+    enter();
+  });
+  window.addEventListener('beforeunload', event => {
+    if (home.pending()) { event.preventDefault(); event.returnValue = true; }
+  });
   window.addEventListener('pagehide', close);
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+
+  function enter() {
+    $('mode').textContent = mode.replace('-', ' / ');
+    $('network').hidden = mode.startsWith('lan-');
+    $('lock').textContent = mode === 'internet' ? 'disconnect' : 'lock';
+    status(false, 'standby');
+    note('Ready to pair');
+    stage(mode === 'internet' ? 'pick' : 'unlock');
+  }
 
   async function initialize() {
     mode = await T.getMode();
@@ -1552,13 +2455,9 @@ function LowCalls({ $, signal, media, config, report, note }) {
     if (!window.crypto?.subtle || !crypto.randomUUID) {
       throw Error('Use an up-to-date browser and open the loopback address in the Low terminal.');
     }
-    $('mode').textContent = mode.replace('-', ' / ');
-    $('network').hidden = mode.startsWith('lan-');
-    $('lock').textContent = mode === 'internet' ? 'disconnect' : 'lock';
-    showPrivacy();
-    status(false, 'standby');
-    note('Ready to pair');
-    stage(mode === 'internet' ? 'pick' : 'unlock');
+    $('mode').textContent = 'local account';
+    status(false, 'signed out');
+    await home.init();
   }
   initialize().catch(report);
 })();

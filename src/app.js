@@ -9,8 +9,7 @@
   let connected = false;
   let online = false;
   let sendingFile = false;
-  let probe, presenceTimer, lastAck;
-  let logBytes = 0;
+  let probe, presenceTimer, lastAck, remoteTab, tabId;
 
   function note(message, error = false) {
     $('notice').textContent = message;
@@ -44,7 +43,7 @@
   }
 
   function showPrivacy() {
-    if (['relay','code','joining'].includes(step)) {
+    if (['relay','code','joining','reconnect'].includes(step)) {
       $('privacy').textContent = 'Creating or joining contacts ppng.io. It sees IPs, timing and sizes. Low encrypts messages and files in your browser. Calls use WebRTC, may reveal your IP to your friend and may need TURN.';
       return;
     }
@@ -66,6 +65,7 @@
 
   function stage(next) {
     step = next;
+    home.landing(['pick','unlock'].includes(step), mode === 'internet');
     showPrivacy();
     $('download').hidden = mode !== 'internet' || window.location?.protocol !== 'http:' || step !== 'pick';
     $('fallback').hidden = !['pick','failed','reply'].includes(step);
@@ -94,7 +94,9 @@
     $('inLabel').textContent = host ? 'Friend’s reply' : 'Friend’s invite';
     $('copy').textContent = host ? 'copy invite' : 'copy reply';
     if (step === 'pick') {
-      guide('Connect with a friend', 'You can be on different networks. One person creates the invite. The other sends a reply. Keep both tabs open.', '01 / Internet');
+      guide('Pair with a friend', 'Use Relay chat for a single private code, or exchange a direct invite and reply. Both of you keep Low open.', '02 / Internet');
+    } else if (step === 'reconnect') {
+      guide('Waiting for your friend…', 'Ask your friend to open your saved chat and click reconnect too. Leave both tabs open. This attempt lasts up to four minutes.', '03 / saved friend');
     } else if (step === 'relay') {
       guide('Relay chat', 'Choose one person to create a private code. The other person pastes it here. No reply or TURN account is needed for messages, photos or videos.', '01 / HTTPS relay');
     } else if (step === 'code') {
@@ -164,17 +166,24 @@
       if (link !== current) throw Error('Session changed. Try again.');
       await current.send(packet);
     }
-    if (type !== 'signal' && mode === 'internet') display(true, type, data);
+    if (type !== 'signal' && mode === 'internet' && link === current) {
+      await home.display(session.role, true, type, data);
+    }
   }
   const signal = value => send('signal', enc.encode(JSON.stringify(value)));
   const calls = LowCalls({
     $, signal, media: () => link?.media, config, note, report
+  });
+  const home = LowHome({
+    $, note, report, signal, enter, showSettings, signOut,
+    resume: (chat, entries) => beginRelay(chat.role === 'host', chat, entries)
   });
 
   function accepted() {
     clearTimeout(connectTimer);
     status(true, 'connected');
     if ($('chat').hidden) showChat();
+    home.connected(session.role);
     note(link instanceof T.WebRelay
       ? 'Encrypted relay chat · calls use WebRTC and may need TURN'
       : 'Encrypted session ready');
@@ -185,6 +194,7 @@
     clearInterval(presenceTimer);
     probe = null;
     if (!up) {
+      home.offline();
       calls.finish(false);
       status(false, 'waiting for friend');
       return;
@@ -201,23 +211,31 @@
         status(false, 'waiting for browser');
       }
       if (!probe) probe = crypto.randomUUID();
-      await signal({ action: 'probe', id: probe });
+      if (!tabId) tabId = crypto.randomUUID();
+      await signal({ action: 'probe', id: probe, tab: tabId });
     }
     check().catch(report);
     presenceTimer = setInterval(() => check().catch(report), 12000);
   }
 
-  async function receive(kind, packet, mine, scope) {
-    const message = await session.unpack(kind, packet, mine, scope);
-    if (!message) return;
+  async function receive(kind, packet, mine, scope, cursor) {
+    const active = session;
+    if (!active) return;
+    const message = await active.unpack(kind, packet, mine, scope);
+    if (!message || session !== active) return;
     const { type, data } = message;
     if (type !== 'signal') {
-      display(mine, type, data);
+      await home.display(active.role, mine, type, data, cursor);
       return;
     }
     const s = JSON.parse(dec.decode(data));
+    if (await home.control(s, active.role)) return;
     if (mode !== 'internet' && s.action === 'probe' && connected) {
       await signal({ action: 'ack', id: s.id });
+      if (typeof s.tab === 'string' && s.tab !== remoteTab) {
+        remoteTab = s.tab;
+        if (online) home.announce();
+      }
     } else if (mode !== 'internet' && s.action === 'ack' && probe && s.id === probe) {
       lastAck = Date.now();
       probe = null;
@@ -232,7 +250,8 @@
     connection(false);
     if ($('chat').hidden) {
       clearPair();
-      stage(link instanceof T.WebRelay ? 'relay' : 'failed');
+      home.leave();
+      stage(step === 'reconnect' ? 'pick' : link instanceof T.WebRelay ? 'relay' : 'failed');
     }
     status(false, 'disconnected');
     report(error);
@@ -254,6 +273,7 @@
     link?.close();
     link = null;
     session = null;
+    home.leave();
     clearPair();
     stage('pick');
     status(false, 'standby');
@@ -266,14 +286,15 @@
     note('Choose create or join. Keep the code private.');
   };
 
-  async function beginRelay(host) {
-    if (step !== 'relay') return;
-    const code = host ? T.relayCode() : $('joinCode').value;
+  async function beginRelay(host, saved, entries) {
+    if (step !== (saved ? 'pick' : 'relay')) return;
+    const code = saved ? null : host ? T.relayCode() : $('joinCode').value;
     $('joinCode').value = '';
-    if (host) $('key').value = code;
-    stage(host ? 'code' : 'joining');
+    if (saved) home.begin(saved.role, saved, entries);
+    else if (host) $('key').value = code;
+    stage(saved ? 'reconnect' : host ? 'code' : 'joining');
     status(false, 'pairing');
-    note(host ? 'Waiting for your friend…' : 'Verifying code…');
+    note(saved ? 'Reconnecting through ppng.io…' : host ? 'Waiting for your friend…' : 'Verifying code…');
     const current = new T.WebRelay(host ? 'host' : 'guest', {
       ready: confirmed => {
         if (link !== current) return;
@@ -285,8 +306,13 @@
       failed: err => { if (link === current) failed(err); }
     });
     link = current;
-    try { await current.start(code); }
-    catch (e) { current.fail(e); }
+    try {
+      if (saved) await current.resume(saved.secret);
+      else await current.start(code);
+    } catch (e) {
+      current.fail(saved && e.message.includes('timed out')
+        ? Error('Reconnect timed out. Both people should choose reconnect again.') : e);
+    }
   }
   $('makeCode').onclick = attempt(() => beginRelay(true));
   $('relayForm').onsubmit = attempt(event => {
@@ -368,6 +394,8 @@
       } else if (step === 'unlock') {
         const key = await T.importKey($('key').value);
         session = new T.Session(mode.endsWith('-host') ? 'host' : 'guest', key);
+        await home.tcp(session.role, $('key').value);
+        home.landing(false, false);
         link = new T.Tcp({ receive, status: connection, error: report });
         showChat();
         status(false, 'waiting for friend');
@@ -415,34 +443,6 @@
     note('File loaded');
   });
 
-  function display(mine, type, data) {
-    const log = $('log');
-    const row = document.createElement('div');
-    const author = document.createElement('b');
-    author.textContent = mine ? 'you > ' : 'peer > ';
-    row.append(author);
-    if (type === 'text') {
-      row.append(dec.decode(data));
-    } else {
-      const media = document.createElement(type.startsWith('image/') ? 'img' : 'video');
-      media.controls = true;
-      media.src = URL.createObjectURL(new Blob([data], { type }));
-      media.onload = media.onloadedmetadata = () => { log.scrollTop = log.scrollHeight; };
-      row.append(media);
-    }
-    logBytes += data.length;
-    row.dataset.bytes = data.length;
-    log.append(row);
-    while (log.children.length > 100 || logBytes > 4 * T.MAX_MEDIA) {
-      const old = log.firstChild;
-      const media = old.querySelector('img,video');
-      if (media) URL.revokeObjectURL(media.src);
-      logBytes -= Number(old.dataset.bytes);
-      old.remove();
-    }
-    log.scrollTop = log.scrollHeight;
-  }
-
   $('compose').onsubmit = attempt(async event => {
     event.preventDefault();
     const text = $('msg').value;
@@ -477,15 +477,43 @@
     clearTimeout(connectTimer);
     calls.finish(false);
     link?.close();
+    link = session = remoteTab = tabId = null;
+    connected = online = false;
+    home.offline();
     clearPair();
     $('turnUser').value = $('turnPass').value = '';
   }
-  $('lock').onclick = () => {
+  async function signOut(erase) {
     close();
-    location.reload();
-  };
+    $('signOut').disabled = $('deleteAccount').disabled = true;
+    try {
+      await home.finish(erase);
+      location.reload();
+    } finally { $('signOut').disabled = $('deleteAccount').disabled = false; }
+  }
+  $('lock').onclick = attempt(async () => {
+    if (mode !== 'internet') return signOut(false);
+    close();
+    status(false, 'disconnecting');
+    $('chat').hidden = true;
+    await home.refresh();
+    $('network').disabled = false;
+    enter();
+  });
+  window.addEventListener('beforeunload', event => {
+    if (home.pending()) { event.preventDefault(); event.returnValue = true; }
+  });
   window.addEventListener('pagehide', close);
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+
+  function enter() {
+    $('mode').textContent = mode.replace('-', ' / ');
+    $('network').hidden = mode.startsWith('lan-');
+    $('lock').textContent = mode === 'internet' ? 'disconnect' : 'lock';
+    status(false, 'standby');
+    note('Ready to pair');
+    stage(mode === 'internet' ? 'pick' : 'unlock');
+  }
 
   async function initialize() {
     mode = await T.getMode();
@@ -495,13 +523,9 @@
     if (!window.crypto?.subtle || !crypto.randomUUID) {
       throw Error('Use an up-to-date browser and open the loopback address in the Low terminal.');
     }
-    $('mode').textContent = mode.replace('-', ' / ');
-    $('network').hidden = mode.startsWith('lan-');
-    $('lock').textContent = mode === 'internet' ? 'disconnect' : 'lock';
-    showPrivacy();
-    status(false, 'standby');
-    note('Ready to pair');
-    stage(mode === 'internet' ? 'pick' : 'unlock');
+    $('mode').textContent = 'local account';
+    status(false, 'signed out');
+    await home.init();
   }
   initialize().catch(report);
 })();

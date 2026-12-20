@@ -72,7 +72,7 @@ async function checkFlow(sources, log) {
     getVideoTracks() { return this.tracks.filter(t => t.kind === 'video'); }
   }
 
-  function tab(request, remote) {
+  function tab(request, remote, storage = simulatedStorage(), protocol) {
     const devices = [];
     const blobs = [];
     const BlobType = globalThis.Blob || class {
@@ -89,20 +89,34 @@ async function checkFlow(sources, log) {
       async getDisplayMedia() { return new Stream([track('video')]); }
     };
     const elements = {};
-    function element() {
+    function element(tag) {
       return {
-        value: '', dataset: {}, children: [], textContent: '', hidden: false,
-        append(...items) { this.children.push(...items); },
+        tag, value: '', dataset: {}, children: [], textContent: '', hidden: false,
+        append(...items) {
+          for (const item of items) {
+            if (typeof item === 'object') item.parent = this;
+            this.children.push(item);
+          }
+        },
+        replaceChildren(...items) { this.textContent = ''; this.children = []; this.append(...items); },
+        querySelector(selector) { return this.children.find(c => selector.split(',').includes(c.tag)); },
+        remove() { this.parent.children.splice(this.parent.children.indexOf(this),1); },
+        get firstChild() { return this.children[0]; },
+        getContext() { return { fillRect() {}, drawImage() {} }; },
+        toDataURL() { return 'data:image/jpeg;base64,/9j/2Q=='; },
         setAttribute() {}, focus() {}, async play() {}
       };
     }
     const $ = id => (elements[id] ??= element());
-    $('setup').hidden = $('chat').hidden = $('prefs').hidden = true;
+    for (const id of ['account','authForm','setup','chat','reader','prefs','storageOff']) $(id).hidden = true;
     $('stun').value = 'stun:stun.example.org:3478';
     const document = { body: element(), getElementById: $, createElement: element };
-    const window = { crypto, location: { protocol: request ? 'http:' : 'file:' }, addEventListener(name, callback) { this[name] = callback; } };
+    const window = { ...storage, crypto, confirm: () => true,
+      location: { protocol: protocol || (request ? 'http:' : 'file:'), reload() { window.reloaded = true; } },
+      addEventListener(name, callback) { this[name] = callback; } };
     const bindings = {
       window, document, navigator: { mediaDevices }, crypto, RTCPeerConnection: Peer,
+      location: window.location, createImageBitmap: async () => ({ width: 120, height: 140, close() {} }),
       MediaStream: Stream, TextEncoder, TextDecoder, btoa, atob,
       Blob: BlobType, URL: {
         createObjectURL(blob) { blobs.push(blob); return 'blob:mock-' + blobs.length; },
@@ -111,10 +125,27 @@ async function checkFlow(sources, log) {
       fetch: request || remote || (async () => { throw Error('Portable client called local API'); })
     };
     new Function(...Object.keys(bindings), sources.join('\n'))(...Object.values(bindings));
-    return { $, devices, blobs, close: window.pagehide, submit: () => $('pair').onsubmit({ preventDefault() {} }) };
+    return { $, window, storage, devices, blobs, close: window.pagehide, submit: () => $('pair').onsubmit({ preventDefault() {} }) };
+  }
+  const submit = form => form.onsubmit({ preventDefault() {} });
+  const password = 'Test-only example passphrase';
+  async function login(instance, id, first = true, photo = false) {
+    const el = instance.$;
+    await until(() => !el('authForm').hidden, 'account screen');
+    check(el('setup').hidden && el('newProfile').hidden !== first, 'account not first or wrong auth mode');
+    el('username').value = '@' + id;
+    el('nickname').value = id.toUpperCase();
+    el('password').value = el('confirmPassword').value = password;
+    if (photo) {
+      el('authFile').files = [{type:'image/png',size:128}];
+      await el('authFile').onchange();
+    }
+    await submit(el('authForm'));
+    check(!el('setup').hidden && el('account').hidden && !el('password').value, 'login failed ' + el('authError').textContent);
   }
   const host = tab(), guest = tab();
   const h = host.$, g = guest.$;
+  await Promise.all([login(host,'blue'),login(guest,'green')]);
   await until(() => !h('setup').hidden && !g('setup').hidden, 'initialization');
   await h('create').onclick();
   check(h('output').value.startsWith('low1.invite.'), 'host invite was not created');
@@ -216,6 +247,7 @@ async function checkFlow(sources, log) {
   const alpha = tab(null,relayFetch), beta = tab(null,relayFetch);
   const a = alpha.$, b = beta.$;
   try {
+    await Promise.all([login(alpha,'moon',true,true),login(beta,'star')]);
     await until(() => !a('setup').hidden && !b('setup').hidden, 'browser startup');
     await a('create').onclick();
     b('join').onclick();
@@ -247,7 +279,14 @@ async function checkFlow(sources, log) {
       check(to('log').children.at(-1).children[1] === 'Relay-only private test', 'wrong relay content');
     }
     const secret = code.split('.')[2];
-    check(posts.length === 5 && posts.every(p => !p.url.includes(secret) &&
+    await until(() => a('saveState').textContent.includes('reconnect ready') && b('saveState').textContent.includes('reconnect ready'), 'saved contact');
+    check(b('peer').children[0].children[0]?.src === 'data:image/jpeg;base64,/9j/2Q==' &&
+      b('peer').children[1].children[1].textContent === '@moon', 'profile picture or handle missing');
+    a('editName').value = 'New Moon';
+    await submit(a('editProfile'));
+    await until(() => b('peer').children[1].children[0].textContent === 'New Moon', 'nickname update');
+    check(posts.length >= 8 && posts.every(p => !p.url.includes(secret) && !p.url.includes('moon') &&
+      !new TextDecoder().decode(p.body).includes('@moon') &&
       !new TextDecoder().decode(p.body).includes('Relay-only private test')), 'relay privacy regression');
     check(new Set(posts.map(p => p.url)).size === posts.length, 'reused rendezvous path');
     log('Direct failure, opt-in HTTPS fallback, key confirmation, encrypted two-way chat');
@@ -281,13 +320,75 @@ async function checkFlow(sources, log) {
     check(b('log').children.length === before && b('notice').dataset.error === 'true',
       'damaged packet displayed or error missing');
     corrupt = false;
+    await Promise.all([a('signOut').onclick(), b('signOut').onclick()]);
+    check(alpha.window.reloaded && beta.window.reloaded && !a('log').children.length &&
+      !b('log').children.length, 'sign out did not clear the view');
   } finally {
     alpha.close();
     beta.close();
   }
   check(!waiting.size, 'abandoned relay request');
+  // Reload both browser profiles and rejoin without using the old invite.
+  const firstRoom = posts[0].url.slice(0, -5);
+  const beforeLogin = posts.length;
+  const moon = tab(null,relayFetch,alpha.storage,'https:');
+  const star = tab(null,relayFetch,beta.storage,'https:');
+  const m = moon.$, s = star.$;
+  try {
+    await Promise.all([login(moon,'moon',false), login(star,'star',false)]);
+    check(m('saved').hidden === false && s('saved').hidden === false, 'saved chats hidden');
+    check(m('myProfile').children[1].children[0].textContent === 'New Moon', 'profile update lost');
+    s('findFriend').value = '@nobody';
+    s('findFriend').oninput();
+    check(!s('friendList').children.length, 'unrelated alias found');
+    s('findFriend').value = '@MOON';
+    s('findFriend').oninput();
+    check(s('friendList').children.length === 1 && m('friendList').children.length === 1, 'saved handle search');
+    await Promise.all([s('friendList').firstChild.onclick(),m('friendList').firstChild.onclick()]);
+    check(!s('reader').hidden && s('historyLog').children.length === 4 &&
+      s('historyLog').children[0].children[1] === 'Relay-only private test' &&
+      s('historyLog').children[2].children[1].tag === 'img' &&
+      s('historyLog').children[3].children[1].tag === 'video', 'missing text or media after relaunch');
+    check(posts.length === beforeLogin && !waiting.size, 'opening history contacted the relay');
+    check(!m('reconnect').hidden && !s('reconnect').hidden, 'missing reconnect button');
+    await Promise.all([s('reconnect').onclick(),m('reconnect').onclick()]);
+    await until(() => !m('chat').hidden && !s('chat').hidden, 'saved reconnect');
+    check(posts.slice(beforeLogin).every(p => !p.url.startsWith(firstRoom) && !p.url.includes('moon') &&
+      !p.url.includes('star') && !new TextDecoder().decode(p.body).includes('low-relay1.')),
+      'reused original invite room or sent plaintext credentials');
+    check(!s('key').value && !m('key').value && s('log').children.length === 5, 'history not restored into chat');
+    s('msg').value = 'hello after reconnect';
+    await submit(s('compose'));
+    await until(() => m('log').children.at(-1)?.children[1] === 'hello after reconnect', 'chat after reconnect');
+    await until(() => s('saveState').textContent.includes('reconnect ready') &&
+      m('saveState').textContent.includes('reconnect ready'), 'reconnect stored');
+    log('GitHub Pages mode, profile updates, sign-out, offline history, @id search and fresh code-free reconnect');
+    moon.storage.full = true;
+    m('msg').value = 'full disk';
+    await submit(m('compose'));
+    await until(() => s('log').children.at(-1)?.children[1] === 'full disk', 'send with full storage');
+    check(m('saveState').dataset.error === 'true' && !m('send').disabled, 'failed write was silent or broke chat');
+    moon.storage.full = false;
+    await Promise.all([m('lock').onclick(),s('lock').onclick()]);
+    check(m('chat').hidden && !m('setup').hidden && !m('log').children.length &&
+      m('friendList').children.length === 1, 'disconnect did not return to same saved friend');
+    await s('friendList').firstChild.onclick();
+    check(s('historyLog').children.length === 6, 'reconnect duplicated or dropped history');
+    await s('clearChat').onclick();
+    check(!s('historyLog').children.length && !s('reconnect').hidden, 'clear removed reconnect');
+    await s('forgetFriend').onclick();
+    check(s('saved').hidden && !s('friendList').children.length, 'forget left saved contact');
+  } finally { moon.close(); star.close(); }
+  check(!waiting.size, 'reconnected client retained a request');
+  const blocked = tab(null, relayFetch, {});
+  await until(() => !blocked.$('storageOff').hidden, 'blocked storage explanation');
+  blocked.$('guest').onclick();
+  check(!blocked.$('setup').hidden && blocked.$('version').textContent.includes('history off'), 'guest saving state');
+  blocked.close();
+  log('Disconnect, history controls and storage-unavailable guest fallback');
   const creator = tab(null,relayFetch), visitor = tab(null,relayFetch);
   try {
+    await Promise.all([login(creator,'left'),login(visitor,'right')]);
     const c = creator.$, v = visitor.$;
     await until(() => !c('setup').hidden && !v('setup').hidden, 'second relay setup');
     c('webRelay').onclick();
@@ -331,6 +432,7 @@ async function checkFlow(sources, log) {
   const left = tab(api(0)), right = tab(api(1));
   const l = left.$, r = right.$;
   try {
+    await Promise.all([login(left,'left'),login(right,'right')]);
     await until(() => !l('setup').hidden && !r('setup').hidden, 'relay setup');
     l('key').value = r('key').value = 'a0'.repeat(32);
     await Promise.all([left.submit(), right.submit()]);
