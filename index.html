@@ -738,7 +738,7 @@ const LowTransport = (() => {
   }
 
   async function getMode() {
-    if (window.location?.protocol === 'file:') return 'internet';
+    if (['file:', 'https:'].includes(window.location?.protocol)) return 'internet';
     const res = await fetch('/mode', { headers });
     if (!res.ok) throw Error('Local Low service unavailable.');
     return res.text();
