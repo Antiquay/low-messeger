@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Low 0.4 / private terminal</title>
+  <title>Low 0.5 / private terminal</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://ppng.io; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; img-src blob: data:; media-src blob:">
   <style>* { box-sizing: border-box }
 body {
@@ -25,7 +25,7 @@ body[data-theme=paper] {
 }
 [hidden] { display: none !important }
 main {
-  max-width: 1032px; margin: auto; height: 100vh; height: 100dvh;
+  max-width: 1320px; margin: auto; height: 100vh; height: 100dvh;
   padding: clamp(12px, 3vh, 32px) 3vw; display: flex; flex-direction: column; gap: 16px;
 }
 header, nav, .row, footer {
@@ -58,7 +58,9 @@ fieldset label, small { display: block; margin-top: 8px }
 #setup, .panel { max-width: 710px; width: 100%; margin: auto; padding: 8px 4px; overflow: auto }
 #account { max-width: 480px }
 #account label { display: block; margin: 12px 0 5px }
-#account input, #editName { width: 100% }
+#account input:not([type=checkbox]), #editName { width: 100% }
+.check, #account .check { display: flex; align-items: center; gap: 7px; cursor: pointer }
+.check input { margin: 0; width: 16px; height: 16px }
 #account .hint, #reader p { margin: 6px 0 12px; line-height: 1.6 }
 #account .row { margin-top: 16px }
 #account #authError, .danger, #saveState[data-error=true] { color: var(--error) }
@@ -76,14 +78,55 @@ fieldset label, small { display: block; margin-top: 8px }
 .avatar img { width: 100%; height: 100%; object-fit: cover }
 #myProfile { padding: 3px 8px; max-width: 36% }
 #myProfile .avatar { width: 32px; height: 32px }
-#saved { border-bottom: 1px dashed var(--line); padding-bottom: 12px; margin-top: 16px }
-h2 { font-size: 17px; margin: 0; flex: 1 }
-#findFriend { max-width: 290px; min-width: 13em; font-size: 13px }
-#friendList { max-height: 32vh; overflow-y: auto; margin-top: 12px }
-#friendList button { width: 100%; padding: 10px; margin-bottom: 5px }
-#friendList time { font-size: 12px; color: var(--dim); margin-left: auto; white-space: nowrap }
-#savedHint { margin: 6px 0 0 }
+#workspace {
+  display: grid; grid-template-columns: clamp(272px, 30vw, 344px) minmax(0, 1fr);
+  min-height: 0; flex: 1; border: 1px solid var(--line); background: var(--bg);
+}
+#desk, #saved { min-width: 0; min-height: 0; display: flex; flex-direction: column }
+#desk { padding: clamp(12px, 2vw, 25px); overflow: auto }
+#saved { border-right: 1px solid var(--line); overflow-y: auto }
+.listTitle, #searchForm, #savedHint, #inbox { padding: 14px; margin: 0 }
+.listTitle { padding-bottom: 0 }
+.listTitle button { font-size: 13px; padding: 5px 9px }
+h2 { font-size: 20px; letter-spacing: -0.5px; margin: 0; flex: 1 }
+#searchForm { flex-wrap: nowrap; gap: 5px; border-bottom: 1px solid var(--line) }
+#findFriend { font-size: 14px; height: 40px }
+#searchGo { padding: 5px 10px; height: 40px; color: var(--accent) }
+#friendList { min-height: 0; overflow-y: auto; flex: 1 0 72px }
+#friendList:empty { display: none }
+#friendList button {
+  width: 100%; padding: 12px; border: none; border-bottom: 1px solid var(--line); border-radius: 0;
+  display: grid; text-align: left; gap: 3px 10px; grid-template-columns: 44px minmax(0,1fr) auto;
+  align-items: center; background: var(--bg); border-left: 3px solid transparent;
+}
+#friendList button:hover, #friendList button[aria-current=true] { background: var(--panel) }
+#friendList button[aria-current=true] { border-left-color: var(--accent) }
+#friendList .avatar { grid-column: 1; grid-row: 1 / span 3 }
+#friendList b, #friendList .handle, #friendList .preview {
+  grid-column: 2; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+#friendList b { color: var(--fg); font-size: 14px }
+#friendList .handle { color: var(--accent); font-size: 12px }
+#friendList .preview { font-size: 13px; color: var(--dim); grid-column: 2 / span 2 }
+#friendList time { font-size: 11px; color: var(--dim); grid-column: 3; grid-row: 1; white-space: nowrap }
+#friendList .badge {
+  grid-column: 3; grid-row: 2; padding: 0 5px; border-radius: 10px; color: var(--bg);
+  background: var(--accent); font-size: 11px; justify-self: end; font-weight: bold;
+}
+#inbox { border-top: 1px solid var(--line); font-size: 13px; margin-top: auto }
+#inbox small { font-size: 12px }
+#requestStatus[data-ready=true] { color: var(--accent) }
+#lookup { margin: 12px 0 18px; border-bottom: 1px dashed var(--line) }
+#lookupForm input { min-width: 11em }
+#lookup p { margin: 10px 0 16px }
+#verify { padding: 14px; border: 1px solid var(--line); margin-bottom: 16px; background: var(--panel) }
+#verify p, #verify small { margin: 0 }
+#safetyCode { display: block; color: var(--accent); font-size: 22px; letter-spacing: 1px; margin: 6px 0 }
+#requestTitle { overflow-wrap: anywhere }
+.mobileOnly { display: none }
 #saveState { margin-left: auto }
+#pingFriend { margin-left: auto }
+#pingFriend:not([hidden]) + #reconnect { margin-left: 0 }
 h1 { font-size: clamp(21px, 4vw, 29px); line-height: 1.2; margin: 20px 0 10px; letter-spacing: -0.045em }
 p { margin: 8px 0 20px }
 #pair > div, #submit, #fallback { margin-top: 16px }
@@ -106,6 +149,12 @@ p { margin: 8px 0 20px }
 footer { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 12px }
 #notice { flex: 1; overflow-wrap: anywhere }
 #notice[data-error=true] { color: var(--error) }
+@media (max-width: 790px) {
+  #workspace { display: flex; flex-direction: column }
+  #desk, #saved { flex: 1; border: 0 }
+  #workspace[data-pane=list] #desk, #workspace[data-pane=detail] #saved { display: none }
+  .mobileOnly { display: inline-block }
+}
 @media (max-width: 600px) {
   body { font-size: 14px }
   main { gap: 10px }
@@ -116,7 +165,12 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
   #mode { padding-left: 6px; font-size: 11px }
   #myProfile { border: 0; background: none; padding: 0 }
   #myProfile > span:last-child { display: none }
-  #friendList time { white-space: normal; text-align: right }
+  #desk { padding: 10px }
+  #status { font-size: 12px }
+  .log { padding: 0 6px }
+  #chat, #reader { gap: 8px; min-height: 270px }
+  #stage { max-height: 35vh }
+  #compose input { flex-basis: 100px }
   #reader .person { flex: 1; min-width: 120px }
   #account #authSwitch { margin-left: 0 }
   footer span + span { display: none }
@@ -151,6 +205,8 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
         </div>
         <label for="editName">nickname</label>
         <input id="editName" maxlength="36" autocomplete="off" placeholder="display name">
+        <label><input id="staySignedIn" type="checkbox"> Remember me on this device</label>
+        <small>Anyone using this browser profile can open a remembered account. Sign out to remove the saved login.</small>
         <label><input id="keepHistory" type="checkbox"> Save new messages, photos and videos here</label>
         <small>Saved friends stay available when message saving is off. Your nickname, @id and picture are shared with the person you connect to.</small>
         <div class="row actions">
@@ -199,6 +255,8 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
         <label for="confirmPassword">repeat password</label>
         <input id="confirmPassword" type="password" maxlength="256" autocomplete="new-password">
       </div>
+      <label class="check"><input id="rememberMe" type="checkbox"> Remember me on this device</label>
+      <small>Use only on a device you trust. Low will open without a password until you sign out.</small>
       <p class="hint" id="authError" role="alert" hidden></p>
       <div class="row actions">
         <button id="authSubmit" class="primary">create account ↵</button>
@@ -211,20 +269,53 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
     </div>
   </section>
 
-  <section id="setup" hidden>
-    <div class="row"><b id="step">01 / Internet</b><button id="reset" hidden>start over</button></div>
-    <div id="saved" hidden>
-      <div class="row">
-        <h2>Saved chats</h2>
-        <input id="findFriend" placeholder="find @id or nickname" autocomplete="off" spellcheck="false" aria-label="Search saved chats">
-      </div>
-      <div id="friendList"></div>
-      <p class="hint" id="savedHint"></p>
+  <div id="workspace" data-pane="list" hidden>
+  <section id="saved" aria-label="Chat list">
+    <div class="row listTitle">
+      <h2>Chats</h2>
+      <button id="newChat">+ new chat</button>
     </div>
+    <form id="searchForm" class="row" role="search">
+      <input id="findFriend" placeholder="Search or enter @id" autocomplete="off" spellcheck="false" autocapitalize="off" aria-label="Find a chat or enter a username">
+      <button id="searchGo" aria-label="Open or message by username">→</button>
+    </form>
+    <button id="backActive" hidden>↩ live chat</button>
+    <div id="friendList"></div>
+    <p class="hint" id="savedHint"></p>
+    <div id="inbox" hidden>
+      <label class="check"><input type="checkbox" id="allowRequests"> Receive @id requests</label>
+      <small id="requestStatus" role="status"></small>
+      <small>Uses ppng.io while available. Anyone who knows your @id may notice you’re online.</small>
+    </div>
+  </section>
+  <div id="desk">
+  <section id="requestView" class="panel" hidden>
+    <b id="requestKind">chat request</b>
+    <h1 id="requestTitle"></h1>
+    <p id="requestHint"></p>
+    <div id="verify" hidden>
+      <small>Safety code</small>
+      <strong id="safetyCode"></strong>
+      <p class="hint">Anyone can choose this @id. Compare these numbers and letters with your friend through a trusted channel before sharing anything private. No need to type them here.</p>
+    </div>
+    <div class="row actions">
+      <button class="primary" id="acceptRequest">accept chat</button>
+      <button id="cancelRequest">cancel</button>
+    </div>
+  </section>
+  <section id="setup" hidden>
+    <div class="row"><b id="step">01 / Internet</b><button id="setupBack" class="mobileOnly">← chats</button><button id="reset" hidden>start over</button></div>
     <h1 id="heading">Connect with a friend</h1>
     <p id="guide"></p>
+    <div id="lookup" hidden>
+      <form class="row" id="lookupForm">
+        <input id="recipient" aria-label="Friend’s username" placeholder="@username" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="25" required>
+        <button id="messageById" class="primary">message ↵</button>
+      </form>
+      <p class="hint">Your friend must have Low open with <b>Receive @id requests</b> on. Requests use ppng.io. Names are local and can be shared by different people.</p>
+    </div>
     <div id="choices" class="row">
-      <button id="create" class="primary">create invite ↗</button>
+      <button id="create">create invite ↗</button>
       <button id="join">join with invite</button>
     </div>
     <div id="fallback" class="row" hidden>
@@ -276,7 +367,8 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
     <div class="row">
       <button id="readerBack">← chats</button>
       <span class="person" id="readerPeer"></span>
-      <button id="reconnect" class="primary">reconnect</button>
+      <button id="pingFriend" class="primary">message</button>
+      <button id="reconnect">reconnect</button>
     </div>
     <p class="hint" id="readerHint"></p>
     <div class="row">
@@ -292,7 +384,7 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
   </section>
 
   <section id="chat" hidden>
-    <div class="row"><span id="peer" class="person"></span><span id="saveState" class="hint" role="status"></span></div>
+    <div class="row"><button id="chatBack" class="mobileOnly">← chats</button><span id="peer" class="person"></span><span id="saveState" class="hint" role="status"></span></div>
     <nav>
       <button id="voice">/voice</button>
       <button id="video">/video</button>
@@ -317,9 +409,11 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
       <button id="send" class="primary">send ↵</button>
     </form>
   </section>
+  </div>
+  </div>
   <footer>
     <span id="notice" role="status">Loading Low…</span>
-    <span id="version">v0.4 · 1:1</span>
+    <span id="version">v0.5 · 1:1</span>
   </footer>
 </main>
 <script>
@@ -735,16 +829,10 @@ const LowTransport = (() => {
     return result;
   }
 
-  class WebRelay {
-    constructor(role, callbacks) {
-      this.role = role;
-      this.other = role === 'host' ? 'guest' : 'host';
-      this.callbacks = callbacks;
+  class RelayIO {
+    constructor() {
       this.closed = false;
       this.pending = new Set();
-      this.outgoing = Promise.resolve();
-      this.tx = 0;
-      this.rx = 0;
     }
 
     async transfer(path, body, limit = 512, timeout = 30000) {
@@ -769,13 +857,35 @@ const LowTransport = (() => {
         }
         return result;
       } catch (e) {
-        if (controller.signal.aborted) throw Error('Relay timed out. Create a new code with both tabs open.');
+        if (controller.signal.aborted) {
+          const error = Error('Relay timed out. Create a new code with both tabs open.');
+          error.name = 'TimeoutError';
+          throw error;
+        }
         if (e instanceof TypeError) throw Error('Cannot reach ppng.io. Check Internet access or try direct pairing.');
         throw e;
       } finally {
         clearTimeout(timer);
         this.pending.delete(controller);
       }
+    }
+
+    close() {
+      this.closed = true;
+      for (const controller of this.pending) controller.abort();
+      this.pending.clear();
+    }
+  }
+
+  class WebRelay extends RelayIO {
+    constructor(role, callbacks) {
+      super();
+      this.role = role;
+      this.other = role === 'host' ? 'guest' : 'host';
+      this.callbacks = callbacks;
+      this.outgoing = Promise.resolve();
+      this.tx = 0;
+      this.rx = 0;
     }
 
     // Both clients have already exchanged this dedicated credential inside
@@ -878,10 +988,8 @@ const LowTransport = (() => {
     }
 
     close() {
-      this.closed = true;
       clearTimeout(this.pulse);
-      for (const controller of this.pending) controller.abort();
-      this.pending.clear();
+      super.close();
     }
   }
 
@@ -945,7 +1053,7 @@ const LowTransport = (() => {
 
   return { MAX_MEDIA, MAX_INVITE, types, generateKey, importKey, Session, encodeInvite,
     decodeInvite, rtcConfig, MediaLink, Direct, Tcp, WebRelay, relayCode, parseCode, getMode,
-    seal, open, Assembler, Pipe };
+    seal, open, isNonce, RelayIO, Assembler, Pipe };
 })();
 
 </script>
@@ -953,7 +1061,8 @@ const LowTransport = (() => {
 'use strict';
 
 // The browser stores authenticated records under opaque account and chat IDs.
-// The account password and its derived key live only in the open tab.
+// The password never leaves the tab. Remember me explicitly stores the
+// non-extractable CryptoKey in IndexedDB for this browser profile.
 const LowStorage = (() => {
   const T = LowTransport;
   const enc = new TextEncoder(), dec = new TextDecoder();
@@ -1069,9 +1178,25 @@ const LowStorage = (() => {
     });
   }
 
-  async function account(db, id, password, create) {
-    id = handle(id);
-    const accountId = 'account/' + await digest('Low/account/1/' + id);
+  const loginSlot = 'low/remembered';
+  const labelFor = async id => 'account/' + await digest('Low/account/1/' + handle(id));
+
+  async function restore(db) {
+    const saved = await db.get(loginSlot);
+    if (!saved) return null;
+    try {
+      if (saved.key?.extractable !== false || saved.key?.algorithm?.name !== 'AES-GCM' ||
+          !/^account\/[0-9a-f]{64}$/.test(saved.accountId)) throw Error('Invalid saved login.');
+      return await account(db, null, null, null, saved);
+    } catch {
+      await db.write([['delete', loginSlot]]);
+      return null;
+    }
+  }
+
+  async function account(db, id, password, create, remembered = null) {
+    if (!remembered) id = handle(id);
+    const accountId = remembered?.accountId || await labelFor(id);
     const saved = await db.get(accountId);
     if (create && saved) throw Error('That @id already exists here. Choose sign in.');
     if (create && password.length < 10) throw Error('Choose a password with at least 10 characters.');
@@ -1079,7 +1204,7 @@ const LowStorage = (() => {
     if (!create && !saved) throw Error(invalid);
     const salt = saved?.salt || crypto.getRandomValues(new Uint8Array(16));
     const owner = { accountId, salt };
-    const key = await passwordKey(password, salt);
+    const key = remembered?.key || await passwordKey(password, salt);
     const encrypt = (label, bytes) => T.seal(key, 'local/' + label, bytes);
     const decrypt = (label, bytes) => T.open(key, 'local/' + label, bytes);
     let me;
@@ -1093,7 +1218,8 @@ const LowStorage = (() => {
     } else {
       try {
         me = parse(await decrypt(accountId, saved.body));
-        if (me.id !== id || !me.owner) throw Error();
+        if (remembered) id = handle(me.id);
+        if (me.id !== id || !me.owner || accountId !== await labelFor(id)) throw Error();
         profile(me);
       } catch { throw Error(invalid); }
     }
@@ -1155,32 +1281,365 @@ const LowStorage = (() => {
       return { entries, older: more ? rows[0][0] : null };
     }
 
+    async function remember(yes) {
+      if (yes) {
+        if (key.extractable !== false) throw Error('Your browser cannot securely remember this login.');
+        await db.write([['put', loginSlot, { accountId, key }]], owner);
+      } else if ((await db.get(loginSlot))?.accountId === accountId) {
+        await db.write([['delete', loginSlot]]);
+      }
+    }
+
+    async function clear(chat) {
+      const label = contacts + chat.id;
+      const updated = { ...chat, preview: '', unread: 0 };
+      await db.write([['clear', prefix(chat)], ['put', label, await encrypt(label, json(updated))]], owner);
+      Object.assign(chat, updated);
+    }
+
     return {
       get user() { return me; },
-      update: (value, history) => saveUser({ ...profile({ ...value, id }), owner: me.owner, history }, false),
-      save, list, read,
-      clear: chat => db.write([['clear', prefix(chat)]], owner),
+      update: (value, history) => saveUser({ ...me, ...profile({ ...value, id }), history }, false),
+      requests: enabled => saveUser({ ...me, requests: enabled }, false),
+      remember, save, list, read, clear,
       forget: chat => db.write([['clear', prefix(chat)], ['delete', contacts + chat.id]], owner),
-      erase: () => db.write([['clear', contacts], ['clear', 'chat/' + me.owner + '/'], ['delete', accountId]], owner)
+      async erase() {
+        await remember(false);
+        await db.write([['clear', contacts], ['clear', 'chat/' + me.owner + '/'], ['delete', accountId]], owner);
+      }
     };
   }
-  return { database, account, handle, profile, digest };
+  return { database, account, restore, handle, profile, digest };
 })();
 
 </script>
 <script>
 'use strict';
 
-function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut }) {
+// An @id names a temporary rendezvous, not a globally verified identity.
+// Public requests carry only a random ID and a fresh public key. Profile
+// photos, messages and the private relay invite never appear in that post.
+const LowRequests = (() => {
+  const T = LowTransport, S = LowStorage;
+  const cryptoApi = crypto.subtle;
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const encode = v => enc.encode(JSON.stringify(v));
+  const decode = bytes => JSON.parse(dec.decode(bytes));
+  const hex = bytes => Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, '0')).join('');
+  const bytes = s => Uint8Array.from(s.match(/../g), n => parseInt(n, 16));
+  const curve = { name: 'ECDH', namedCurve: 'P-256' };
+  const invalid = () => Error('Invalid chat request. No chat was opened.');
+  const inbox = async id => 'user-' + await S.digest('Low/requests/v1/' + S.handle(id));
+
+  class Request extends T.RelayIO {
+    async generate() {
+      const pair = await cryptoApi.generateKey(curve, false, ['deriveBits']);
+      this.privateKey = pair.privateKey;
+      this.publicKey = hex(await cryptoApi.exportKey('raw', pair.publicKey));
+    }
+
+    async exchange(remote, sending) {
+      if (typeof remote !== 'string' || !/^04[0-9a-f]{128}$/.test(remote) || remote === this.publicKey) throw invalid();
+      const other = await cryptoApi.importKey('raw', bytes(remote), curve, false, []);
+      const shared = await cryptoApi.deriveBits({ name: 'ECDH', public: other }, this.privateKey, 256);
+      this.privateKey = null;
+      const material = await cryptoApi.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
+      const keys = sending ? [this.publicKey, remote] : [remote, this.publicKey];
+      const transcript = encode(['Low/request/1', this.room, this.address, ...keys]);
+      const salt = await cryptoApi.digest('SHA-256', transcript);
+      this.scope = 'request/1/' + hex(salt) + '/';
+      this.check = hex(salt).slice(0, 12).toUpperCase().match(/.{4}/g).join(' ');
+      this.key = await cryptoApi.deriveKey({
+        name: 'HKDF', hash: 'SHA-256', salt, info: enc.encode('Low private request v1')
+      }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt','decrypt']);
+    }
+
+    async write(path, value) {
+      await this.transfer(path, await T.seal(this.key, this.scope + path, encode(value)), 0, 15000);
+    }
+
+    async read(path, timeout) {
+      const packet = await this.transfer(path, undefined, 2048, timeout);
+      return decode(await T.open(this.key, this.scope + path, packet));
+    }
+
+    async send(from, to, saved, onWaiting) {
+      from = S.handle(from);
+      this.address = S.handle(to);
+      if (from === this.address) throw Error('Enter your friend’s @id.');
+      this.room = await inbox(this.address);
+      await this.generate();
+      const id = crypto.randomUUID();
+      await this.transfer('request', encode({ v: 1, id, key: this.publicKey }), 0, 35000);
+      this.room = id;
+      const reply = decode(await this.transfer('reply', undefined, 512, 15000));
+      await this.exchange(reply.key, true);
+      const intro = { from, to: this.address };
+      if (saved) {
+        const { room, secret } = T.parseCode(saved.secret);
+        intro.pair = room;
+        intro.proof = hex(await T.seal(await T.importKey(secret), this.scope + 'friend', encode([from, this.address])));
+      }
+      await this.write('hello', intro);
+      onWaiting(this.check);
+      const answer = await this.read('answer', 95000);
+      if (!answer?.accept) throw Error('Request declined or unavailable. No message was sent.');
+      if (answer.to !== this.address || answer.saved !== !!saved) throw invalid();
+      if (!saved) T.parseCode(answer.code);
+      return { host: false, code: answer.code, saved, peer: this.address };
+    }
+
+    async receive(myId, friends) {
+      this.address = S.handle(myId);
+      this.room = await inbox(this.address);
+      this.listening = true;
+      const request = decode(await this.transfer('request', undefined, 512, 90000));
+      this.listening = false;
+      if (request?.v !== 1 || typeof request.id !== 'string' || !T.isNonce(request.id)) throw invalid();
+      this.room = request.id;
+      await this.generate();
+      await this.exchange(request.key, false);
+      await this.transfer('reply', encode({ key: this.publicKey }), 0, 15000);
+      const intro = await this.read('hello', 15000);
+      this.from = S.handle(intro.from);
+      if (intro.to !== this.address || this.from !== intro.from || this.from === this.address) throw invalid();
+      // A repeated display name never grants access to a saved pairing.
+      if (intro.pair || intro.proof) {
+        const saved = friends.find(c => c.remembered && c.secret && c.peer?.id === this.from &&
+          T.parseCode(c.secret).room === intro.pair);
+        if (!saved || typeof intro.proof !== 'string' || !/^(?:[0-9a-f]{2}){29,180}$/.test(intro.proof)) {
+          await this.write('answer', { accept: false });
+          throw invalid();
+        }
+        const secret = T.parseCode(saved.secret).secret;
+        const proof = await T.open(await T.importKey(secret), this.scope + 'friend', bytes(intro.proof));
+        if (dec.decode(proof) !== JSON.stringify([this.from, this.address])) throw invalid();
+        this.saved = saved;
+      }
+      return { from: this.from, saved: this.saved, check: this.check };
+    }
+
+    async answer(accept) {
+      if (!this.from || this.answered) throw invalid();
+      this.answered = true;
+      const code = accept && !this.saved ? T.relayCode() : undefined;
+      await this.write('answer', { accept, code, to: this.address, saved: !!this.saved });
+      if (accept) return { host: true, code, saved: this.saved, peer: this.from };
+    }
+  }
+
+  return { Request };
+})();
+
+// Run at most one inbox read or outgoing request. An accepted request
+// hands off to the same encrypted relay and profile flow as manual pairing.
+function LowInbox({ $, note, state, show, hide, connect }) {
+  let listener, active, retry, expires;
+  const status = (message, ready = false) => {
+    $('requestStatus').textContent = message;
+    $('requestStatus').dataset.ready = String(ready);
+  };
+
+  function stop() {
+    clearTimeout(retry);
+    clearTimeout(expires);
+    listener?.close();
+    active?.close();
+    listener = active = null;
+    $('requestView').hidden = true;
+    $('allowRequests').disabled = false;
+  }
+
+  function prompt(id, incoming, known, check) {
+    show();
+    $('requestView').hidden = false;
+    $('allowRequests').disabled = true;
+    $('requestKind').textContent = known ? 'saved friend' : 'new chat request';
+    $('requestTitle').textContent = incoming ? id + ' wants to chat' : 'Contacting ' + id;
+    $('requestHint').textContent = incoming
+      ? 'Accept to exchange profiles and start chatting. Decline to stay private.'
+      : check ? 'Waiting for your friend to accept. No message has been sent.'
+      : 'Your friend needs Low open with Receive @id requests on.';
+    $('verify').hidden = known || !check;
+    $('safetyCode').textContent = check || '';
+    $('acceptRequest').hidden = !incoming;
+    $('acceptRequest').disabled = $('cancelRequest').disabled = false;
+    $('cancelRequest').textContent = incoming ? 'decline' : 'cancel';
+    status('Chat request in progress');
+  }
+
+  function end(request, message, error = false) {
+    if (active !== request) return;
+    stop();
+    hide();
+    note(message, error);
+    sync();
+  }
+
+  async function connected(request, outcome) {
+    if (active !== request) return;
+    stop();
+    hide();
+    try { await connect(outcome); }
+    catch (e) { note(e.message, true); sync(); }
+  }
+
+  async function listen() {
+    const { user, friends, enabled } = state();
+    if (!enabled || !user.requests || listener || active) return;
+    const request = listener = new LowRequests.Request();
+    status('Listening for ' + user.id, true);
+    try {
+      const result = await request.receive(user.id, friends);
+      if (listener !== request) return;
+      listener = null;
+      active = request;
+      prompt(result.from, true, !!result.saved, result.check);
+      if (!result.saved && friends.some(c => c.peer?.id === result.from)) {
+        $('requestHint').textContent = 'This request uses a familiar name but a different pairing. Verify it before accepting a separate chat.';
+      }
+      note('Chat request from ' + result.from);
+      expires = setTimeout(() => end(request, 'Request expired.'), 90000);
+    } catch (e) {
+      if (listener !== request) return;
+      listener = null;
+      request.close();
+      const quiet = request.listening && e.name === 'TimeoutError';
+      if (!quiet) status(/HTTP 40[09]/.test(e.message)
+        ? 'This @id may already be open elsewhere. Retrying…'
+        : 'Request unavailable. Retrying…');
+      retry = setTimeout(listen, quiet ? 500 : 10000);
+    }
+  }
+
+  function sync() {
+    const { user, enabled } = state();
+    if (!enabled) {
+      stop();
+      status('Requests paused during pairing or a live chat');
+    } else if (active) {
+      return;
+    } else if (!user?.requests) {
+      stop();
+      status('Off · enable to receive new chats');
+    } else if (!listener) {
+      clearTimeout(retry);
+      listen();
+    }
+  }
+
+  async function send(id, saved) {
+    const { user, enabled } = state();
+    if (!enabled || active) throw Error('Finish the current conversation or request first.');
+    const target = LowStorage.handle(id);
+    if (target === user.id) throw Error('Enter your friend’s @id.');
+    stop();
+    const request = active = new LowRequests.Request();
+    prompt(target, false, !!saved);
+    note('Sending a private chat request…');
+    try {
+      const result = await request.send(user.id, target, saved, check => {
+        if (active === request) prompt(target, false, !!saved, check);
+      });
+      await connected(request, result);
+    } catch (e) {
+      const message = e.name === 'TimeoutError' || /HTTP 40[09]/.test(e.message)
+        ? 'No answer from ' + target + '. Check the @id and ask your friend to enable Receive @id requests.'
+        : e.message;
+      end(request, message, true);
+    }
+  }
+
+  async function decide(accept) {
+    const request = active;
+    if (!request) return;
+    if (!request.from) { end(request, 'Request cancelled.'); return; }
+    if (request.answered) return;
+    clearTimeout(expires);
+    $('acceptRequest').disabled = $('cancelRequest').disabled = true;
+    try {
+      const result = await request.answer(accept);
+      if (accept) await connected(request, result);
+      else end(request, 'Request declined.');
+    } catch { end(request, 'Request ended. Ask your friend to try again.', true); }
+  }
+  $('acceptRequest').onclick = () => decide(true);
+  $('cancelRequest').onclick = () => decide(false);
+  return { send, sync, stop, busy: () => !!active };
+}
+
+</script>
+<script>
+'use strict';
+
+function LowHome({ $, note, report, signal, enter, resume, pair, showSettings, signOut, busy }) {
   const T = LowTransport, S = LowStorage;
   const text = new TextDecoder();
   let db, vault, me, creating, thread, viewed;
   let friends = [], pages = [], older, pageRevision = 0;
   let writing = Promise.resolve(), pending = 0, saveError = '';
   let live = false, guest = false, atHome = false, internet = false;
+  let remembered = false, selectedId, expectedId, leaving = false;
+  const pane = value => { $('workspace').dataset.pane = value; };
   const guard = fn => async event => {
     try { await fn(event); } catch (e) { report(e); }
   };
+  const inbox = LowInbox({
+    $, note,
+    state: () => ({ user: me, friends, enabled: !!vault && internet && atHome && !leaving }),
+    show() {
+      showSettings(false);
+      $('setup').hidden = $('reader').hidden = true;
+      $('deleteAccount').disabled = $('newChat').disabled = true;
+      pane('detail');
+    },
+    hide() {
+      $('reader').hidden = !viewed;
+      $('setup').hidden = !!viewed;
+      $('deleteAccount').disabled = $('newChat').disabled = !atHome;
+      pane(viewed ? 'detail' : 'list');
+    },
+    async connect(result) {
+      const entries = result.saved ? (await vault.read(result.saved).catch(() => ({ entries: [] }))).entries : [];
+      if (!atHome || leaving) return;
+      leaveReader();
+      await pair(result, entries);
+    }
+  });
+
+  $('allowRequests').onchange = guard(async () => {
+    if (!vault || !internet) return;
+    const enabled = $('allowRequests').checked;
+    if (!enabled) inbox.stop();
+    try { await vault.requests(enabled); me = vault.user; }
+    finally { $('allowRequests').checked = !!me.requests; inbox.sync(); }
+  });
+  async function byName(value, search) {
+    const id = S.handle(value);
+    const matches = friends.filter(c => c.peer?.id === id && c.remembered && c.secret);
+    if (matches.length > 1) {
+      $('findFriend').value = id;
+      showFriends();
+      pane('list');
+      throw Error('More than one pairing uses that @id. Choose the saved chat you trust.');
+    }
+    if (search && matches.length) return openReader(matches[0]);
+    return inbox.send(id, matches[0]);
+  }
+  $('lookupForm').onsubmit = guard(event => {
+    event.preventDefault();
+    return byName($('recipient').value, false);
+  });
+  $('searchForm').onsubmit = guard(event => {
+    event.preventDefault();
+    const value = $('findFriend').value.trim();
+    if (!value) return $('newChat').onclick();
+    if (!value.startsWith('@') && $('friendList').children.length === 1) return $('friendList').firstChild.onclick();
+    return byName(value, true);
+  });
+  $('pingFriend').onclick = guard(() => {
+    if (viewed && !$('pingFriend').hidden) return inbox.send(viewed.peer.id, viewed);
+  });
 
   function avatar(element, person) {
     element.replaceChildren();
@@ -1283,7 +1742,9 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
     $('keepHistory').checked = me.history;
     $('editId').textContent = me.id;
     editing.set(me.photo, me.name);
-    $('version').textContent = 'v0.4 · ' + (me.history ? 'local history' : 'history off');
+    $('staySignedIn').checked = remembered;
+    $('allowRequests').checked = !!me.requests;
+    $('version').textContent = 'v0.5 · ' + (me.history ? 'local history' : 'history off');
   }
 
   async function loadFriends() {
@@ -1295,6 +1756,7 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
 
   function signedIn() {
     $('account').hidden = true;
+    $('workspace').hidden = false;
     $('username').value = $('nickname').value = '';
     registration.set('', '?');
     drawMe();
@@ -1321,7 +1783,13 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
         creating ? { name: $('nickname').value, photo: registration.get() } : null);
       await loadFriends();
       me = vault.user;
+      remembered = !!$('rememberMe').checked;
+      if (remembered) {
+        try { await vault.remember(true); }
+        catch { remembered = false; }
+      }
       signedIn();
+      if (!remembered && $('rememberMe').checked) note('Signed in for this tab. The browser could not save your login.', true);
     } catch (e) {
       vault = null;
       me = null;
@@ -1349,10 +1817,19 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
     $('storageOff').hidden = true;
     try {
       db = await S.database();
+      vault = await S.restore(db);
+      if (vault) {
+        await loadFriends();
+        me = vault.user;
+        remembered = true;
+        signedIn();
+        return;
+      }
       auth(!(await db.list('account/', null, 1)).rows.length);
       $('authForm').hidden = false;
       note('Private account · stored on this device');
-    } catch {
+    } catch (error) {
+      if (me) throw error;
       db?.close();
       db = null;
       $('authTitle').textContent = 'Storage unavailable';
@@ -1407,25 +1884,52 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
 
   function showFriends() {
     const list = $('friendList');
+    const scroll = list.scrollTop;
     list.replaceChildren();
-    $('saved').hidden = !atHome || !friends.length;
-    if ($('saved').hidden) return;
+    $('saved').hidden = false;
     const search = $('findFriend').value.trim().toLowerCase();
+    const counts = new Map();
+    for (const chat of friends) {
+      const id = chat.peer?.id;
+      counts.set(id, 1 + (counts.get(id) || 0));
+    }
     for (const chat of friends) {
       const who = chat.peer;
       if (search && ![who?.name, who?.id].some(s => s?.toLowerCase().includes(search))) continue;
       const button = document.createElement('button');
-      button.className = 'person';
-      identity(button, who, ' · ' + chat.id.slice(0, 6));
+      button.setAttribute('aria-current', String(chat.id === selectedId));
+      const face = document.createElement('span');
+      face.className = 'avatar';
+      avatar(face, who);
+      const name = document.createElement('b');
+      name.textContent = who?.name || 'Private chat';
+      const id = document.createElement('span');
+      id.className = 'handle';
+      id.textContent = (who?.id || 'private') + (counts.get(who?.id) > 1 ? ' · ' + chat.id.slice(0,6) : '');
+      const preview = document.createElement('span');
+      preview.className = 'preview';
+      preview.textContent = chat.preview || (thread?.id === chat.id && live ? 'Connected' : 'Open conversation');
       const date = document.createElement('time');
-      date.textContent = new Date(chat.updated).toLocaleDateString();
-      button.append(date);
+      const when = new Date(chat.updated);
+      date.dateTime = when.toISOString();
+      date.textContent = when.toDateString() === new Date().toDateString()
+        ? when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : when.toLocaleDateString([], { month: 'short', day: 'numeric' });
+      button.append(face, name, id, preview, date);
+      if (chat.unread) {
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = chat.unread > 99 ? '99+' : String(chat.unread);
+        button.append(badge);
+      }
       button.onclick = guard(() => openReader(chat));
       list.append(button);
     }
-    $('savedHint').textContent = list.children.length
-      ? 'Open a chat to read it or reconnect. Pair once with a new friend below.'
-      : 'No saved friend matches. Pair with a private invite or relay code first.';
+    list.scrollTop = scroll;
+    $('savedHint').hidden = !!list.children.length;
+    $('savedHint').textContent = search
+      ? 'No matching chat. Enter an @id and press → to send a request.'
+      : 'Your conversations will appear here. Choose + new chat to get started.';
   }
   $('findFriend').oninput = showFriends;
 
@@ -1433,8 +1937,50 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
     atHome = visible;
     internet = canReconnect;
     $('deleteAccount').disabled = !visible;
+    $('newChat').disabled = !visible;
+    $('backActive').hidden = true;
+    $('inbox').hidden = !internet || guest;
+    $('lookup').hidden = !visible || !internet || guest;
+    $('setupBack').hidden = !visible;
+    $('recipient').value = '';
+    pane(visible && canReconnect ? 'list' : 'detail');
+    if (visible) selectedId = null;
+    showFriends();
+    inbox.sync();
+  }
+
+  function showCurrent() {
+    pageRevision++;
+    empty($('historyLog'));
+    viewed = null;
+    $('reader').hidden = true;
+    $('setup').hidden = true;
+    $('chat').hidden = false;
+    selectedId = thread.id;
+    pane('detail');
+    if (thread.unread) {
+      thread.unread = 0;
+      persist();
+    }
     showFriends();
   }
+
+  $('newChat').onclick = () => {
+    if (!atHome || inbox.busy()) return;
+    leaveReader();
+    pane('detail');
+    $('findFriend').value = '';
+    showFriends();
+    if (internet && !guest) $('recipient').focus();
+  };
+  $('setupBack').onclick = () => pane('list');
+  $('backActive').onclick = () => { if (thread) showCurrent(); };
+  $('chatBack').onclick = () => {
+    if (busy()) { note('Finish the call first.'); return; }
+    pane('list');
+    selectedId = null;
+    showFriends();
+  };
 
   async function page() {
     const rev = ++pageRevision;
@@ -1466,27 +2012,44 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
   $('newer').onclick = guard(async () => { if (pages.length > 1) { pages.pop(); await page(); } });
 
   async function openReader(chat) {
-    if (!atHome) return;
+    if (inbox.busy()) return;
+    if (thread?.id === chat.id && !atHome) return showCurrent();
+    if (!atHome && $('chat').hidden && !viewed) { note('Finish pairing or choose start over.'); return; }
+    if (busy()) { note('Finish the call first.'); return; }
     viewed = chat;
+    selectedId = chat.id;
+    pane('detail');
     pages = [null];
     $('setup').hidden = true;
+    $('chat').hidden = true;
     $('reader').hidden = false;
+    $('readerBack').textContent = atHome ? '← chats' : '← live chat';
     identity($('readerPeer'), chat.peer, ' · ' + chat.id.slice(0, 6));
-    $('reconnect').hidden = !internet || !chat.secret || !chat.remembered;
-    $('readerHint').textContent = !internet
+    $('reconnect').hidden = !atHome || !internet || !chat.secret || !chat.remembered;
+    $('pingFriend').hidden = $('reconnect').hidden || !chat.peer?.id;
+    $('readerHint').textContent = !atHome ? 'Viewing saved messages. Disconnect the live chat before starting another one.'
+      : !internet
       ? 'Open Low in Internet mode at the same address for one-click reconnection.'
-      : $('reconnect').hidden ? 'To enable reconnect, pair once with a friend who has a local account on Low 0.4 or newer.'
-      : 'Both people choose reconnect here. Low uses ppng.io for encrypted chat. It sees IPs, timing, sizes and a repeat connection ID. Calls use WebRTC.';
+      : $('reconnect').hidden ? 'Pair with another signed-in user to enable reconnect.'
+      : 'Message sends your friend a request. If requests are off, both choose reconnect. Both options use ppng.io.';
+    if (chat.unread) {
+      chat.unread = 0;
+      vault.save(chat).catch(report);
+    }
+    showFriends();
     empty($('historyLog'));
     await page();
   }
 
   function leaveReader() {
+    if (!atHome && thread) return showCurrent();
     pageRevision++;
     empty($('historyLog'));
     $('reader').hidden = true;
     $('setup').hidden = false;
     viewed = null;
+    selectedId = null;
+    pane('list');
     showFriends();
   }
   $('readerBack').onclick = leaveReader;
@@ -1505,6 +2068,7 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
     const chat = viewed;
     if (!chat || !window.confirm('Clear saved messages and media on this device? You can still reconnect.')) return;
     await vault.clear(chat);
+    showFriends();
     if (viewed === chat) { pages = [null]; await page(); }
   });
   $('forgetFriend').onclick = guard(async () => {
@@ -1532,6 +2096,10 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
     writing = writing.then(async () => {
       try {
         await account.save(chat, message);
+        if (vault === account) {
+          friends = [chat, ...friends.filter(f => f.id !== chat.id)].sort((a,b) => b.updated - a.updated);
+          showFriends();
+        }
         return true;
       } catch (e) {
         saveError = e.name === 'QuotaExceededError' ? 'storage full · some items not saved' : 'could not save locally';
@@ -1547,11 +2115,12 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
 
   // Never look up or merge a thread by a self-asserted nickname or handle.
   // Resume only from a local saved pairing. A new invite makes a new thread.
-  function begin(role, existing, entries = []) {
+  function begin(role, existing, entries = [], expected = null) {
     if (thread) return;
     thread = existing ? { ...existing } : {
       id: crypto.randomUUID(), role, peer: null, updated: Date.now(), remembered: false
     };
+    expectedId = expected;
     if (vault && role === 'host' && !thread.secret) thread.secret = T.relayCode();
     identity($('peer'), thread.peer);
     empty($('log'));
@@ -1583,6 +2152,12 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
     begin(role);
     live = true;
     atHome = false;
+    selectedId = thread.id;
+    pane('detail');
+    $('newChat').disabled = true;
+    $('backActive').hidden = false;
+    inbox.sync();
+    showFriends();
     $('deleteAccount').disabled = true;
     // Keep outgoing profile delivery independent of incoming relay reads.
     announce();
@@ -1601,6 +2176,7 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
     }
     if (message.version !== 1) return true;
     const peer = S.profile(message.user);
+    if (expectedId && expectedId !== peer.id) throw Error('The peer returned a different @id. Pair again with a trusted friend.');
     if (chat.peer && chat.peer.id !== peer.id) {
       note('The saved @id changed. Pair again to add a different account.', true);
       return true;
@@ -1627,6 +2203,15 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
     if (cursor && cursor <= (thread.cursor || 0)) return;
     if (cursor) thread.cursor = cursor;
     thread.updated = entry.time;
+    if (me.history) {
+      const summary = type === 'text' ? text.decode(data.subarray(0, 420)).replace(/\s+/g,' ').slice(0, 100)
+        : type.startsWith('image/') ? 'Photo' : 'Video';
+      thread.preview = (mine ? 'You · ' : '') + summary;
+      if (!mine && (viewed || $('workspace').dataset.pane === 'list')) thread.unread = (thread.unread || 0) + 1;
+    } else {
+      thread.preview = '';
+      thread.unread = 0;
+    }
     return persist(entry);
   }
 
@@ -1636,6 +2221,10 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
     $('saveProfile').disabled = true;
     try {
       await vault.update({ name: $('editName').value, photo: editing.get() }, $('keepHistory').checked);
+      if (remembered !== $('staySignedIn').checked) {
+        await vault.remember($('staySignedIn').checked);
+        remembered = $('staySignedIn').checked;
+      }
       me = vault.user;
       drawMe();
       showSave();
@@ -1648,6 +2237,9 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
   function leave() {
     live = false;
     thread = null;
+    selectedId = expectedId = viewed = null;
+    $('reader').hidden = true;
+    empty($('historyLog'));
     empty($('log'));
     $('peer').replaceChildren();
     $('msg').value = '';
@@ -1657,8 +2249,13 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
   }
 
   async function finish(erase) {
+    leaving = true;
+    inbox.stop();
     await writing;
-    if (erase && vault) await vault.erase();
+    if (vault) {
+      if (erase) await vault.erase();
+      else await vault.remember(false);
+    }
     db?.close();
     vault = me = thread = viewed = null;
     friends = [];
@@ -1668,6 +2265,9 @@ function LowHome({ $, note, report, signal, enter, resume, showSettings, signOut
 
   return {
     init, begin, connected, control, display, tcp, landing, leave, finish, announce,
+    stop: () => inbox.stop(),
+    inSession: () => !!thread && !$('backActive').hidden,
+    showCall() { if (thread && !atHome) showCurrent(); },
     offline: () => { live = false; },
     pending: () => !!pending,
     async refresh() { await writing; leave(); await loadFriends(); }
@@ -1975,7 +2575,7 @@ function LowCalls({ $, signal, media, config, report, note }) {
   }
 
   function showPrivacy() {
-    if (['relay','code','joining','reconnect'].includes(step)) {
+    if (['relay','code','joining','reconnect','requested'].includes(step)) {
       $('privacy').textContent = 'Creating or joining contacts ppng.io. It sees IPs, timing and sizes. Low encrypts messages and files in your browser. Calls use WebRTC, may reveal your IP to your friend and may need TURN.';
       return;
     }
@@ -2026,7 +2626,11 @@ function LowCalls({ $, signal, media, config, report, note }) {
     $('inLabel').textContent = host ? 'Friend’s reply' : 'Friend’s invite';
     $('copy').textContent = host ? 'copy invite' : 'copy reply';
     if (step === 'pick') {
-      guide('Pair with a friend', 'Use Relay chat for a single private code, or exchange a direct invite and reply. Both of you keep Low open.', '02 / Internet');
+      guide($('lookup').hidden ? 'Pair with a friend' : 'Message a friend',
+        $('lookup').hidden ? 'Use a private relay code or exchange a direct invite and reply.'
+          : 'Enter their @id to send a chat request. They can accept or decline.', '02 / new chat');
+    } else if (step === 'requested') {
+      guide('Opening chat…', 'Leave both tabs open while Low verifies the encrypted connection.', '03 / @id request');
     } else if (step === 'reconnect') {
       guide('Waiting for your friend…', 'Ask your friend to open your saved chat and click reconnect too. Leave both tabs open. This attempt lasts up to four minutes.', '03 / saved friend');
     } else if (step === 'relay') {
@@ -2108,7 +2712,10 @@ function LowCalls({ $, signal, media, config, report, note }) {
   });
   const home = LowHome({
     $, note, report, signal, enter, showSettings, signOut,
-    resume: (chat, entries) => beginRelay(chat.role === 'host', chat, entries)
+    busy: calls.busy,
+    resume: (chat, entries) => beginRelay(chat.role === 'host', chat, entries),
+    pair: ({ host, saved, code, peer }, entries) =>
+      beginRelay(saved ? saved.role === 'host' : host, saved, entries, code, peer)
   });
 
   function accepted() {
@@ -2173,6 +2780,7 @@ function LowCalls({ $, signal, media, config, report, note }) {
       probe = null;
       if (!online) accepted();
     } else if (online) {
+      if (s.action === 'offer') home.showCall();
       await calls.handle(s);
     }
   }
@@ -2180,10 +2788,10 @@ function LowCalls({ $, signal, media, config, report, note }) {
   function failed(error) {
     clearTimeout(connectTimer);
     connection(false);
-    if ($('chat').hidden) {
+    if ($('chat').hidden && !home.inSession()) {
       clearPair();
       home.leave();
-      stage(step === 'reconnect' ? 'pick' : link instanceof T.WebRelay ? 'relay' : 'failed');
+      stage(['reconnect','requested'].includes(step) ? 'pick' : link instanceof T.WebRelay ? 'relay' : 'failed');
     }
     status(false, 'disconnected');
     report(error);
@@ -2218,15 +2826,15 @@ function LowCalls({ $, signal, media, config, report, note }) {
     note('Choose create or join. Keep the code private.');
   };
 
-  async function beginRelay(host, saved, entries) {
-    if (step !== (saved ? 'pick' : 'relay')) return;
-    const code = saved ? null : host ? T.relayCode() : $('joinCode').value;
+  async function beginRelay(host, saved, entries, offered, peer) {
+    if (step !== (saved || peer ? 'pick' : 'relay')) return;
+    const code = saved ? null : offered || (host ? T.relayCode() : $('joinCode').value);
     $('joinCode').value = '';
-    if (saved) home.begin(saved.role, saved, entries);
+    if (saved || peer) home.begin(host ? 'host' : 'guest', saved, entries, peer);
     else if (host) $('key').value = code;
-    stage(saved ? 'reconnect' : host ? 'code' : 'joining');
+    stage(peer ? 'requested' : saved ? 'reconnect' : host ? 'code' : 'joining');
     status(false, 'pairing');
-    note(saved ? 'Reconnecting through ppng.io…' : host ? 'Waiting for your friend…' : 'Verifying code…');
+    note(peer ? 'Opening chat with ' + peer : saved ? 'Reconnecting through ppng.io…' : host ? 'Waiting for your friend…' : 'Verifying code…');
     const current = new T.WebRelay(host ? 'host' : 'guest', {
       ready: confirmed => {
         if (link !== current) return;
@@ -2405,6 +3013,7 @@ function LowCalls({ $, signal, media, config, report, note }) {
   });
 
   function close() {
+    home.stop();
     clearInterval(presenceTimer);
     clearTimeout(connectTimer);
     calls.finish(false);

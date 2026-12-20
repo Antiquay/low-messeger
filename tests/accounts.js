@@ -16,6 +16,13 @@ async function checkAccounts(S, log) {
     await rejects(() => S.account(db, 'alex', 'small', {}), 'short password accepted');
     await rejects(() => S.profile({ id: 'good', photo: 'https://tracker.example/abc.png' }), 'remote avatar accepted');
     const me = await S.account(db, '@Alex', password, { name: 'One 🐞' });
+    check(await S.restore(db) === null, 'automatic login enabled without consent');
+    await me.remember(true);
+    check((await S.restore(db))?.user.id === '@alex', 'remembered login failed');
+    const login = await db.get('low/remembered');
+    check(login.key.extractable === false && !('password' in login), 'unsafe saved login');
+    await me.remember(false);
+    check(!await S.restore(db), 'old login survived sign out');
     check(me.user.id === '@alex' && me.user.history, 'account ID / defaults');
     const account = (await db.list('account/')).rows[0][1];
     check(account.salt.length === 16 && !dec.decode(account.body).includes('One 🐞') &&
@@ -67,7 +74,9 @@ async function checkAccounts(S, log) {
     check((await restored.list()).friends.length === 2 && !(await restored.read(friend)).entries.length, 'clear removed friend');
     await restored.forget(other);
     check((await restored.list()).friends.length === 1 && !(await restored.read(other)).entries.length, 'forget left records');
+    await restored.remember(true);
     await restored.erase();
+    check(!await S.restore(db), 'deleted account remained signed in');
     check(!(await restored.list()).friends.length && (await db.list('account/')).rows.length === 1, 'delete affected wrong account');
     await rejects(() => S.account(db, 'alex', password, null), 'deleted account reopened');
     await rejects(() => restored.save(friend, entry), 'deleted account still storing');

@@ -43,7 +43,7 @@
   }
 
   function showPrivacy() {
-    if (['relay','code','joining','reconnect'].includes(step)) {
+    if (['relay','code','joining','reconnect','requested'].includes(step)) {
       $('privacy').textContent = 'Creating or joining contacts ppng.io. It sees IPs, timing and sizes. Low encrypts messages and files in your browser. Calls use WebRTC, may reveal your IP to your friend and may need TURN.';
       return;
     }
@@ -94,7 +94,11 @@
     $('inLabel').textContent = host ? 'Friend’s reply' : 'Friend’s invite';
     $('copy').textContent = host ? 'copy invite' : 'copy reply';
     if (step === 'pick') {
-      guide('Pair with a friend', 'Use Relay chat for a single private code, or exchange a direct invite and reply. Both of you keep Low open.', '02 / Internet');
+      guide($('lookup').hidden ? 'Pair with a friend' : 'Message a friend',
+        $('lookup').hidden ? 'Use a private relay code or exchange a direct invite and reply.'
+          : 'Enter their @id to send a chat request. They can accept or decline.', '02 / new chat');
+    } else if (step === 'requested') {
+      guide('Opening chat…', 'Leave both tabs open while Low verifies the encrypted connection.', '03 / @id request');
     } else if (step === 'reconnect') {
       guide('Waiting for your friend…', 'Ask your friend to open your saved chat and click reconnect too. Leave both tabs open. This attempt lasts up to four minutes.', '03 / saved friend');
     } else if (step === 'relay') {
@@ -176,7 +180,10 @@
   });
   const home = LowHome({
     $, note, report, signal, enter, showSettings, signOut,
-    resume: (chat, entries) => beginRelay(chat.role === 'host', chat, entries)
+    busy: calls.busy,
+    resume: (chat, entries) => beginRelay(chat.role === 'host', chat, entries),
+    pair: ({ host, saved, code, peer }, entries) =>
+      beginRelay(saved ? saved.role === 'host' : host, saved, entries, code, peer)
   });
 
   function accepted() {
@@ -241,6 +248,7 @@
       probe = null;
       if (!online) accepted();
     } else if (online) {
+      if (s.action === 'offer') home.showCall();
       await calls.handle(s);
     }
   }
@@ -248,10 +256,10 @@
   function failed(error) {
     clearTimeout(connectTimer);
     connection(false);
-    if ($('chat').hidden) {
+    if ($('chat').hidden && !home.inSession()) {
       clearPair();
       home.leave();
-      stage(step === 'reconnect' ? 'pick' : link instanceof T.WebRelay ? 'relay' : 'failed');
+      stage(['reconnect','requested'].includes(step) ? 'pick' : link instanceof T.WebRelay ? 'relay' : 'failed');
     }
     status(false, 'disconnected');
     report(error);
@@ -286,15 +294,15 @@
     note('Choose create or join. Keep the code private.');
   };
 
-  async function beginRelay(host, saved, entries) {
-    if (step !== (saved ? 'pick' : 'relay')) return;
-    const code = saved ? null : host ? T.relayCode() : $('joinCode').value;
+  async function beginRelay(host, saved, entries, offered, peer) {
+    if (step !== (saved || peer ? 'pick' : 'relay')) return;
+    const code = saved ? null : offered || (host ? T.relayCode() : $('joinCode').value);
     $('joinCode').value = '';
-    if (saved) home.begin(saved.role, saved, entries);
+    if (saved || peer) home.begin(host ? 'host' : 'guest', saved, entries, peer);
     else if (host) $('key').value = code;
-    stage(saved ? 'reconnect' : host ? 'code' : 'joining');
+    stage(peer ? 'requested' : saved ? 'reconnect' : host ? 'code' : 'joining');
     status(false, 'pairing');
-    note(saved ? 'Reconnecting through ppng.io…' : host ? 'Waiting for your friend…' : 'Verifying code…');
+    note(peer ? 'Opening chat with ' + peer : saved ? 'Reconnecting through ppng.io…' : host ? 'Waiting for your friend…' : 'Verifying code…');
     const current = new T.WebRelay(host ? 'host' : 'guest', {
       ready: confirmed => {
         if (link !== current) return;
@@ -473,6 +481,7 @@
   });
 
   function close() {
+    home.stop();
     clearInterval(presenceTimer);
     clearTimeout(connectTimer);
     calls.finish(false);

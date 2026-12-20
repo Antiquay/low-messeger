@@ -410,16 +410,10 @@ const LowTransport = (() => {
     return result;
   }
 
-  class WebRelay {
-    constructor(role, callbacks) {
-      this.role = role;
-      this.other = role === 'host' ? 'guest' : 'host';
-      this.callbacks = callbacks;
+  class RelayIO {
+    constructor() {
       this.closed = false;
       this.pending = new Set();
-      this.outgoing = Promise.resolve();
-      this.tx = 0;
-      this.rx = 0;
     }
 
     async transfer(path, body, limit = 512, timeout = 30000) {
@@ -444,13 +438,35 @@ const LowTransport = (() => {
         }
         return result;
       } catch (e) {
-        if (controller.signal.aborted) throw Error('Relay timed out. Create a new code with both tabs open.');
+        if (controller.signal.aborted) {
+          const error = Error('Relay timed out. Create a new code with both tabs open.');
+          error.name = 'TimeoutError';
+          throw error;
+        }
         if (e instanceof TypeError) throw Error('Cannot reach ppng.io. Check Internet access or try direct pairing.');
         throw e;
       } finally {
         clearTimeout(timer);
         this.pending.delete(controller);
       }
+    }
+
+    close() {
+      this.closed = true;
+      for (const controller of this.pending) controller.abort();
+      this.pending.clear();
+    }
+  }
+
+  class WebRelay extends RelayIO {
+    constructor(role, callbacks) {
+      super();
+      this.role = role;
+      this.other = role === 'host' ? 'guest' : 'host';
+      this.callbacks = callbacks;
+      this.outgoing = Promise.resolve();
+      this.tx = 0;
+      this.rx = 0;
     }
 
     // Both clients have already exchanged this dedicated credential inside
@@ -553,10 +569,8 @@ const LowTransport = (() => {
     }
 
     close() {
-      this.closed = true;
       clearTimeout(this.pulse);
-      for (const controller of this.pending) controller.abort();
-      this.pending.clear();
+      super.close();
     }
   }
 
@@ -620,5 +634,5 @@ const LowTransport = (() => {
 
   return { MAX_MEDIA, MAX_INVITE, types, generateKey, importKey, Session, encodeInvite,
     decodeInvite, rtcConfig, MediaLink, Direct, Tcp, WebRelay, relayCode, parseCode, getMode,
-    seal, open, Assembler, Pipe };
+    seal, open, isNonce, RelayIO, Assembler, Pipe };
 })();

@@ -36,6 +36,11 @@ const STATIC: &[(&str, &str, &[u8])] = &[
         include_bytes!("storage.js"),
     ),
     (
+        "/requests.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("requests.js"),
+    ),
+    (
         "/home.js",
         "text/javascript; charset=utf-8",
         include_bytes!("home.js"),
@@ -275,14 +280,17 @@ mod tests {
     #[test]
     fn portable_client_is_complete_and_standalone() {
         let html = portable();
-        assert_eq!(html.matches("<script>").count(), 5);
-        assert_eq!(html.matches("</script>").count(), 5);
+        assert_eq!(html.matches("<script>").count(), 6);
+        assert_eq!(html.matches("</script>").count(), 6);
         assert!(!html.contains("<script defer"));
         assert!(!html.contains("rel=\"stylesheet\""));
         assert!(html.contains(include_str!("low.css")));
         assert!(html.contains(include_str!("app.js")));
         assert!(html.contains(include_str!("storage.js")));
         assert!(html.contains(include_str!("home.js")));
+        assert!(html.contains(include_str!("requests.js")));
+        assert!(html.contains(r#"id="lookupForm""#));
+        assert!(html.contains(r#"id="rememberMe""#));
         assert!(html.contains(r#"id="authForm""#));
         assert!(html.contains(r#"id="reconnect""#));
         assert!(html.contains("connect-src https://ppng.io;"));

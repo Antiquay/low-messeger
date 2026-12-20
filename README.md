@@ -6,12 +6,27 @@ A one-to-one Rust messenger for Windows, Void Linux and Arch Linux. Talk across 
 
 1. Both of you open [antiquay.github.io/low-messeger](https://antiquay.github.io/low-messeger/) in a regular browser window. No installation, IP address or GitHub login is needed.
 2. Choose **create account**, pick a nickname and an **@id**, and enter a unique local password of at least 10 characters. A profile picture is optional. Keep the password to yourself. Low has no password reset.
-3. Pair once using **relay chat** or a direct invite. When both people have accounts on Low 0.4, look for **saved · reconnect ready**. Messages, photos and videos are saved here by default.
-4. Next time, sign in on the same browser profile and site. Under **Saved chats**, select your friend by nickname or **@id**. Both people click **reconnect** within four minutes. There is no new key to paste. You can also read a saved chat while your friend is offline.
+3. If this is your own trusted device, check **Remember me on this device**. Low will reopen your account in this browser without asking for your password. **Sign out** removes that saved login. You can change this in **settings**.
+4. The person receiving the first message turns on **Receive @id requests** under **Chats** and keeps Low open at the chat list.
+5. The other person clicks **+ new chat**, enters the friend's exact **@id**, then clicks **message**. No keys to paste. Only one person should send the request.
+6. On first contact, compare the safety code shown on both screens over a trusted channel. If it matches, the recipient clicks **accept chat**. Then type a message and press Enter. Declining a request creates no conversation.
 
 **Accounts are local to this browser and address.** The website, a downloaded file and the Rust app can have separate storage. Another device or browser will need a new account and pairing. Clearing site data, private browsing and browser storage limits can remove records. Use **sign out** before sharing your device.
 
-Your nickname, @id and photo go to the peer through the encrypted connection. IDs use 3–24 letters a–z, digits or underscores and are case-insensitive. They are unique among local accounts in this browser. Anyone on a different device can choose the same name. Search covers saved friends only. Low uses a separate private credential for each pairing, so an identical name cannot merge two chats.
+### Your chats and username
+
+The chat list shows pictures, nicknames, @ids, previews, dates and unread counts, with recent conversations first. Enter a saved nickname or @id to filter it. On small screens, use **← chats** to return to the list. You can browse other saved messages during a conversation. Low supports one live conversation at a time.
+
+- To message a saved friend, open the chat and click **message**. If requests are off, both people can click **reconnect** within four minutes. Both people must be online for new messages. Previously saved messages are available locally.
+- Requests are optional. Low remembers your preference in your local account and listens while you are on the Internet chat list or reading saved messages. It pauses during a live session. You can switch requests off or sign out at any time. Use one tab per account.
+- IDs use 3–24 letters a–z, digits or underscores and are case-insensitive. They are unique among local accounts in this browser. **Anyone on another device can choose the same name.** There is no central account directory. Compare first-contact codes before trusting a name. For a saved friend, Low checks their existing private pairing. A new pairing with the same name stays separate.
+- If an @id is unavailable, confirm the spelling and that your friend has requests on. You can also use a private code or direct invite.
+
+### Request privacy
+
+Username requests use the same public HTTPS relay as Relay chat. Low uses a hash of the recipient's @id for a temporary meeting address. Anyone who can guess the name can calculate that address and may infer when you are online. The relay can associate requests to the same address.
+
+The initial request contains a random identifier and a fresh public key. The browsers use [Web Crypto](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/deriveKey) with P-256 ECDH, HKDF-SHA-256 and AES-GCM to protect the introduction and relay invitation. The answering browser learns the caller's @id before acceptance. Nicknames, photos and chat content follow acceptance. The safety code lets you check the exchange with your friend. Without that check, an impostor could answer a new name request. Never send a password to a contact.
 
 ### First connection using one private code
 
@@ -24,7 +39,7 @@ Relay chat and **reconnect** send encrypted messages, photos, videos and call se
 
 ### Manage your profile and saved chats
 
-- Click your profile or **settings** to change your nickname and picture. Choose a PNG, JPEG or WebP up to 8 MiB. Low crops it to a 96 × 96 JPEG. Your account @id stays the same.
+- Click your profile or **settings** to change your nickname, picture or saved login preference. Choose a PNG, JPEG or WebP up to 8 MiB. Low crops it to a 96 × 96 JPEG. Your account @id stays the same.
 - Turn off **Save new messages, photos and videos here** to keep future messages out of local history. Your profile, paired friends and existing history remain. If browser storage is unavailable, you can continue as a temporary guest.
 - **Disconnect** returns to the list. Open a chat for **older** and **newer** messages. **Clear messages** keeps the saved pairing. **Forget friend** removes the pairing and its history on this device. Both people must pair again if either forgets the other.
 - From the home screen use **settings → delete local account** to remove your account, local contacts and chats. This does not erase the other person's copy. Messages from Low 0.3 were temporary and cannot be recovered.
@@ -109,6 +124,7 @@ Both people enter the host’s separate private key in their own browsers. LAN m
 ## Privacy and limitations
 
 - GitHub Pages serves a static client. GitHub receives ordinary web requests for that page. Local passwords and stored history are never uploaded to GitHub. Hosted code can change with releases. Use a reviewed standalone copy if you want to pin the client version.
+- **Remember me** stores a non-extractable [Web Crypto key in IndexedDB](https://www.w3.org/TR/WebCryptoAPI/#concepts) so the browser can unlock your local account. It does not store your password. Anyone with access to that browser profile, including code running on the same origin, can use a remembered login. Leave this option off on a shared device.
 - The browser stores encrypted account, friend and message records in IndexedDB. A fresh 16-byte salt and PBKDF2-HMAC-SHA-256 with 600,000 iterations derive an AES-256-GCM key from the local password using [Web Crypto](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/deriveKey). Each record uses a random IV and authenticated record label. A hash of the account handle, record counts, sizes and ordering remain visible in browser storage. The theme is stored separately. Use a strong, unique password.
 - The Internet invite and reply are authenticated and encrypted with AES-256-GCM in the browsers. They contain WebRTC connection descriptions including candidate addresses. Share the private key separately. Reconnection credentials are exchanged inside the paired session. Anyone with access to an unlocked account can use its saved pairings.
 - Messages, files and call setup are encrypted in the browser in all modes. WebRTC also encrypts its [data channels](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Using_data_channels) and live streams. The optional Low relay forwards traffic in memory without receiving the content key. It has no chat database.
@@ -128,7 +144,7 @@ cargo clippy --all-targets --offline -- -D warnings
 
 Additional integration checks are separate from the app build.
 
-- **JavaScript** — with Node 20 or newer, run `node tests/run.mjs` for crypto, framing, simulated browser storage and two-tab flows. This includes account isolation, password errors, profile updates, history retention and deletion, code-free reconnection, media and calls.
+- **JavaScript** — with Node 20 or newer, run `node tests/run.mjs` for crypto, framing, simulated browser storage and two-tab flows. It checks account isolation, remembered sign-in, username discovery and consent, same-name handling, search, unread counts, encrypted history, media and calls.
 - **TCP** — run `cargo build --offline` then `python3 tests/loopback.py` (Windows `py tests/loopback.py`). The script chooses temporary local ports and checks the Internet UI, LAN and two outbound clients using a relay.
 - **Browser** — open `tests/browser.html` in a recent browser and press **Run checks**. If your browser restricts local files, serve the source directory temporarily on loopback with `python3 -m http.server 8800 --bind 127.0.0.1` and use [the local test page](http://127.0.0.1:8800/tests/browser.html). The test negotiates WebRTC locally, sends synthetic video and checks a file transfer without accessing a microphone or camera.
 - **Live HTTPS relay** — the separate **Test ppng.io** button on the browser test page sends only encrypted sample data through the public service. It checks code verification and transfers in both directions on the current network.

@@ -108,7 +108,7 @@ async function checkFlow(sources, log) {
       };
     }
     const $ = id => (elements[id] ??= element());
-    for (const id of ['account','authForm','setup','chat','reader','prefs','storageOff']) $(id).hidden = true;
+    for (const id of ['account','authForm','setup','chat','reader','prefs','storageOff','requestView','workspace','backActive']) $(id).hidden = true;
     $('stun').value = 'stun:stun.example.org:3478';
     const document = { body: element(), getElementById: $, createElement: element };
     const window = { ...storage, crypto, confirm: () => true,
@@ -377,7 +377,7 @@ async function checkFlow(sources, log) {
     await s('clearChat').onclick();
     check(!s('historyLog').children.length && !s('reconnect').hidden, 'clear removed reconnect');
     await s('forgetFriend').onclick();
-    check(s('saved').hidden && !s('friendList').children.length, 'forget left saved contact');
+    check(!s('saved').hidden && !s('friendList').children.length, 'forget left saved contact');
   } finally { moon.close(); star.close(); }
   check(!waiting.size, 'reconnected client retained a request');
   const blocked = tab(null, relayFetch, {});
@@ -408,6 +408,119 @@ async function checkFlow(sources, log) {
     creator.close();
     visitor.close();
   }
+
+  const beforeNames = posts.length;
+  const sender = tab(null,relayFetch,simulatedStorage(),'https:');
+  const receiver = tab(null,relayFetch,simulatedStorage(),'https:');
+  let again, afterLogout;
+  try {
+    const x = sender.$, y = receiver.$;
+    x('rememberMe').checked = true;
+    await Promise.all([login(sender,'orca'),login(receiver,'llama')]);
+    check(!waiting.size && posts.length === beforeNames, 'inbox contacted without consent');
+    check(!x('workspace').hidden && x('workspace').dataset.pane === 'list', 'missing chat list');
+    x('recipient').value = '@orca';
+    await submit(x('lookupForm'));
+    check(!waiting.size, 'request sent to self');
+    y('allowRequests').checked = true;
+    await y('allowRequests').onchange();
+    await until(() => waiting.size === 1, 'username listener');
+    x('findFriend').value = '@LLAMA';
+    const declined = submit(x('searchForm'));
+    await until(() => !y('requestView').hidden && !y('acceptRequest').hidden, 'incoming username request');
+    await until(() => !!x('safetyCode').textContent, 'safety code');
+    check(x('safetyCode').textContent === y('safetyCode').textContent &&
+      y('requestTitle').textContent.includes('@orca'), 'safety code or username mismatch');
+    check(x('chat').hidden && y('chat').hidden && !x('friendList').children.length, 'chat before consent');
+    await y('cancelRequest').onclick();
+    await declined;
+    check(x('chat').hidden && x('notice').textContent.includes('declined') && !y('friendList').children.length, 'decline ignored');
+    x('newChat').onclick();
+    x('recipient').value = 'llama';
+    const accepted = submit(x('lookupForm'));
+    await until(() => !y('requestView').hidden && !y('acceptRequest').hidden, 'second username request');
+    await Promise.all([y('acceptRequest').onclick(), accepted]);
+    await until(() => !x('chat').hidden && !y('chat').hidden, 'new chat after acceptance');
+    await until(() => x('saveState').textContent.includes('reconnect ready') &&
+      y('saveState').textContent.includes('reconnect ready'), 'remembered username connection');
+    check(!x('key').value && !y('key').value && !x('joinCode').value && !y('joinCode').value, 'manual key input required');
+    check(!sender.devices.length && !receiver.devices.length, 'request accessed microphone or camera');
+    y('chatBack').onclick();
+    x('msg').value = 'Hey from the side panel!';
+    await submit(x('compose'));
+    const detail = (el, cls) => el('friendList').firstChild?.children.find(n => n.className === cls);
+    await until(() => detail(y,'preview')?.textContent === 'Hey from the side panel!', 'chat list preview');
+    check(detail(y,'badge')?.textContent === '1' && detail(y,'handle')?.textContent === '@orca', 'badge or handle missing');
+    await y('friendList').firstChild.onclick();
+    await until(() => !detail(y,'badge'), 'mark read');
+    check(y('workspace').dataset.pane === 'detail', 'open chat on mobile');
+    check(posts.slice(beforeNames).every(p => !/orca|llama/i.test(p.url) &&
+      !/@orca|@llama|side panel|low-relay1\./i.test(new TextDecoder().decode(p.body))), 'name or content exposed on relay');
+    log('Username lookup, request consent, matching safety code, encrypted text, chat list previews and unread state');
+    await Promise.all([x('lock').onclick(), y('lock').onclick()]);
+    sender.close();
+    const sameName = tab(null,relayFetch,simulatedStorage(),'https:');
+    try {
+      await login(sameName,'orca');
+      sameName.$('recipient').value = '@llama';
+      const request = submit(sameName.$('lookupForm'));
+      await until(() => !y('requestView').hidden && y('requestTitle').textContent.includes('@orca'), 'same-name request');
+      check(y('requestKind').textContent === 'new chat request' &&
+        y('requestHint').textContent.includes('different pairing') && !y('verify').hidden,
+        'same-name stranger impersonated the saved contact');
+      await y('cancelRequest').onclick();
+      await request;
+      check(y('friendList').children.length === 1 && sameName.$('chat').hidden, 'identity collision linked saved history');
+    } finally { sameName.close(); }
+    again = tab(null,relayFetch,sender.storage,'https:');
+    const z = again.$;
+    await until(() => !z('setup').hidden, 'remembered login across reload');
+    check(z('account').hidden && z('friendList').children.length === 1 && z('staySignedIn').checked, 'remembered list');
+    await z('friendList').firstChild.onclick();
+    check(!z('pingFriend').hidden && z('historyLog').children.length === 1, 'saved friend message option');
+    const existing = z('pingFriend').onclick();
+    await until(() => !y('requestView').hidden && y('requestKind').textContent === 'saved friend', 'verified friend request');
+    await Promise.all([y('acceptRequest').onclick(), existing]);
+    await until(() => !z('chat').hidden && !y('chat').hidden, 'saved friend username message');
+    y('msg').value = 'Welcome back';
+    await submit(y('compose'));
+    await until(() => z('log').children.at(-1)?.children[1] === 'Welcome back', 'return message');
+    check(z('friendList').children.length === 1 && y('friendList').children.length === 1, 'reconnect created a duplicate');
+    await Promise.all([z('lock').onclick(), y('lock').onclick()]);
+    y('allowRequests').checked = false;
+    await y('allowRequests').onchange();
+    check(!waiting.size, 'turning off username requests left a listener');
+    z('recipient').value = '@offline';
+    const cancelled = submit(z('lookupForm'));
+    await until(() => waiting.size === 1, 'offline request started');
+    await z('cancelRequest').onclick();
+    await cancelled;
+    check(!waiting.size && !z('setup').hidden && z('chat').hidden, 'cancelled request leaked a post');
+    await z('signOut').onclick();
+    afterLogout = tab(null,relayFetch,sender.storage,'https:');
+    await until(() => !afterLogout.$('authForm').hidden, 'login after sign-out');
+    check(afterLogout.$('setup').hidden, 'remember me survived explicit sign out');
+    log('Remember me, same-name warning, saved contact proof, cancellation, listener shutdown and sign-out');
+  } finally {
+    sender.close();
+    receiver.close();
+    again?.close();
+    afterLogout?.close();
+  }
+  check(!waiting.size, 'orphaned username listener');
+  const noAnswer = tab(null,async () => {
+    const error = Error('offline');
+    error.name = 'TimeoutError';
+    throw error;
+  },simulatedStorage(),'https:');
+  try {
+    await login(noAnswer,'traveler');
+    noAnswer.$('recipient').value = '@offline';
+    await submit(noAnswer.$('lookupForm'));
+    check(noAnswer.$('notice').textContent.includes('No answer') && !noAnswer.$('setup').hidden &&
+      !noAnswer.$('friendList').children.length, 'timeout showed a fake chat or no explanation');
+    log('No answer returns to the chat list without storing a conversation');
+  } finally { noAnswer.close(); }
 
   // Exercise the HTTP packet protocol and bidirectional key confirmation.
   const history = [[], []];

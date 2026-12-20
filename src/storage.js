@@ -1,7 +1,8 @@
 'use strict';
 
 // The browser stores authenticated records under opaque account and chat IDs.
-// The account password and its derived key live only in the open tab.
+// The password never leaves the tab. Remember me explicitly stores the
+// non-extractable CryptoKey in IndexedDB for this browser profile.
 const LowStorage = (() => {
   const T = LowTransport;
   const enc = new TextEncoder(), dec = new TextDecoder();
@@ -117,9 +118,25 @@ const LowStorage = (() => {
     });
   }
 
-  async function account(db, id, password, create) {
-    id = handle(id);
-    const accountId = 'account/' + await digest('Low/account/1/' + id);
+  const loginSlot = 'low/remembered';
+  const labelFor = async id => 'account/' + await digest('Low/account/1/' + handle(id));
+
+  async function restore(db) {
+    const saved = await db.get(loginSlot);
+    if (!saved) return null;
+    try {
+      if (saved.key?.extractable !== false || saved.key?.algorithm?.name !== 'AES-GCM' ||
+          !/^account\/[0-9a-f]{64}$/.test(saved.accountId)) throw Error('Invalid saved login.');
+      return await account(db, null, null, null, saved);
+    } catch {
+      await db.write([['delete', loginSlot]]);
+      return null;
+    }
+  }
+
+  async function account(db, id, password, create, remembered = null) {
+    if (!remembered) id = handle(id);
+    const accountId = remembered?.accountId || await labelFor(id);
     const saved = await db.get(accountId);
     if (create && saved) throw Error('That @id already exists here. Choose sign in.');
     if (create && password.length < 10) throw Error('Choose a password with at least 10 characters.');
@@ -127,7 +144,7 @@ const LowStorage = (() => {
     if (!create && !saved) throw Error(invalid);
     const salt = saved?.salt || crypto.getRandomValues(new Uint8Array(16));
     const owner = { accountId, salt };
-    const key = await passwordKey(password, salt);
+    const key = remembered?.key || await passwordKey(password, salt);
     const encrypt = (label, bytes) => T.seal(key, 'local/' + label, bytes);
     const decrypt = (label, bytes) => T.open(key, 'local/' + label, bytes);
     let me;
@@ -141,7 +158,8 @@ const LowStorage = (() => {
     } else {
       try {
         me = parse(await decrypt(accountId, saved.body));
-        if (me.id !== id || !me.owner) throw Error();
+        if (remembered) id = handle(me.id);
+        if (me.id !== id || !me.owner || accountId !== await labelFor(id)) throw Error();
         profile(me);
       } catch { throw Error(invalid); }
     }
@@ -203,14 +221,33 @@ const LowStorage = (() => {
       return { entries, older: more ? rows[0][0] : null };
     }
 
+    async function remember(yes) {
+      if (yes) {
+        if (key.extractable !== false) throw Error('Your browser cannot securely remember this login.');
+        await db.write([['put', loginSlot, { accountId, key }]], owner);
+      } else if ((await db.get(loginSlot))?.accountId === accountId) {
+        await db.write([['delete', loginSlot]]);
+      }
+    }
+
+    async function clear(chat) {
+      const label = contacts + chat.id;
+      const updated = { ...chat, preview: '', unread: 0 };
+      await db.write([['clear', prefix(chat)], ['put', label, await encrypt(label, json(updated))]], owner);
+      Object.assign(chat, updated);
+    }
+
     return {
       get user() { return me; },
-      update: (value, history) => saveUser({ ...profile({ ...value, id }), owner: me.owner, history }, false),
-      save, list, read,
-      clear: chat => db.write([['clear', prefix(chat)]], owner),
+      update: (value, history) => saveUser({ ...me, ...profile({ ...value, id }), history }, false),
+      requests: enabled => saveUser({ ...me, requests: enabled }, false),
+      remember, save, list, read, clear,
       forget: chat => db.write([['clear', prefix(chat)], ['delete', contacts + chat.id]], owner),
-      erase: () => db.write([['clear', contacts], ['clear', 'chat/' + me.owner + '/'], ['delete', accountId]], owner)
+      async erase() {
+        await remember(false);
+        await db.write([['clear', contacts], ['clear', 'chat/' + me.owner + '/'], ['delete', accountId]], owner);
+      }
     };
   }
-  return { database, account, handle, profile, digest };
+  return { database, account, restore, handle, profile, digest };
 })();

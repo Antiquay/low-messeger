@@ -17,7 +17,7 @@ body[data-theme=paper] {
 }
 [hidden] { display: none !important }
 main {
-  max-width: 1032px; margin: auto; height: 100vh; height: 100dvh;
+  max-width: 1320px; margin: auto; height: 100vh; height: 100dvh;
   padding: clamp(12px, 3vh, 32px) 3vw; display: flex; flex-direction: column; gap: 16px;
 }
 header, nav, .row, footer {
@@ -50,7 +50,9 @@ fieldset label, small { display: block; margin-top: 8px }
 #setup, .panel { max-width: 710px; width: 100%; margin: auto; padding: 8px 4px; overflow: auto }
 #account { max-width: 480px }
 #account label { display: block; margin: 12px 0 5px }
-#account input, #editName { width: 100% }
+#account input:not([type=checkbox]), #editName { width: 100% }
+.check, #account .check { display: flex; align-items: center; gap: 7px; cursor: pointer }
+.check input { margin: 0; width: 16px; height: 16px }
 #account .hint, #reader p { margin: 6px 0 12px; line-height: 1.6 }
 #account .row { margin-top: 16px }
 #account #authError, .danger, #saveState[data-error=true] { color: var(--error) }
@@ -68,14 +70,55 @@ fieldset label, small { display: block; margin-top: 8px }
 .avatar img { width: 100%; height: 100%; object-fit: cover }
 #myProfile { padding: 3px 8px; max-width: 36% }
 #myProfile .avatar { width: 32px; height: 32px }
-#saved { border-bottom: 1px dashed var(--line); padding-bottom: 12px; margin-top: 16px }
-h2 { font-size: 17px; margin: 0; flex: 1 }
-#findFriend { max-width: 290px; min-width: 13em; font-size: 13px }
-#friendList { max-height: 32vh; overflow-y: auto; margin-top: 12px }
-#friendList button { width: 100%; padding: 10px; margin-bottom: 5px }
-#friendList time { font-size: 12px; color: var(--dim); margin-left: auto; white-space: nowrap }
-#savedHint { margin: 6px 0 0 }
+#workspace {
+  display: grid; grid-template-columns: clamp(272px, 30vw, 344px) minmax(0, 1fr);
+  min-height: 0; flex: 1; border: 1px solid var(--line); background: var(--bg);
+}
+#desk, #saved { min-width: 0; min-height: 0; display: flex; flex-direction: column }
+#desk { padding: clamp(12px, 2vw, 25px); overflow: auto }
+#saved { border-right: 1px solid var(--line); overflow-y: auto }
+.listTitle, #searchForm, #savedHint, #inbox { padding: 14px; margin: 0 }
+.listTitle { padding-bottom: 0 }
+.listTitle button { font-size: 13px; padding: 5px 9px }
+h2 { font-size: 20px; letter-spacing: -0.5px; margin: 0; flex: 1 }
+#searchForm { flex-wrap: nowrap; gap: 5px; border-bottom: 1px solid var(--line) }
+#findFriend { font-size: 14px; height: 40px }
+#searchGo { padding: 5px 10px; height: 40px; color: var(--accent) }
+#friendList { min-height: 0; overflow-y: auto; flex: 1 0 72px }
+#friendList:empty { display: none }
+#friendList button {
+  width: 100%; padding: 12px; border: none; border-bottom: 1px solid var(--line); border-radius: 0;
+  display: grid; text-align: left; gap: 3px 10px; grid-template-columns: 44px minmax(0,1fr) auto;
+  align-items: center; background: var(--bg); border-left: 3px solid transparent;
+}
+#friendList button:hover, #friendList button[aria-current=true] { background: var(--panel) }
+#friendList button[aria-current=true] { border-left-color: var(--accent) }
+#friendList .avatar { grid-column: 1; grid-row: 1 / span 3 }
+#friendList b, #friendList .handle, #friendList .preview {
+  grid-column: 2; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+#friendList b { color: var(--fg); font-size: 14px }
+#friendList .handle { color: var(--accent); font-size: 12px }
+#friendList .preview { font-size: 13px; color: var(--dim); grid-column: 2 / span 2 }
+#friendList time { font-size: 11px; color: var(--dim); grid-column: 3; grid-row: 1; white-space: nowrap }
+#friendList .badge {
+  grid-column: 3; grid-row: 2; padding: 0 5px; border-radius: 10px; color: var(--bg);
+  background: var(--accent); font-size: 11px; justify-self: end; font-weight: bold;
+}
+#inbox { border-top: 1px solid var(--line); font-size: 13px; margin-top: auto }
+#inbox small { font-size: 12px }
+#requestStatus[data-ready=true] { color: var(--accent) }
+#lookup { margin: 12px 0 18px; border-bottom: 1px dashed var(--line) }
+#lookupForm input { min-width: 11em }
+#lookup p { margin: 10px 0 16px }
+#verify { padding: 14px; border: 1px solid var(--line); margin-bottom: 16px; background: var(--panel) }
+#verify p, #verify small { margin: 0 }
+#safetyCode { display: block; color: var(--accent); font-size: 22px; letter-spacing: 1px; margin: 6px 0 }
+#requestTitle { overflow-wrap: anywhere }
+.mobileOnly { display: none }
 #saveState { margin-left: auto }
+#pingFriend { margin-left: auto }
+#pingFriend:not([hidden]) + #reconnect { margin-left: 0 }
 h1 { font-size: clamp(21px, 4vw, 29px); line-height: 1.2; margin: 20px 0 10px; letter-spacing: -0.045em }
 p { margin: 8px 0 20px }
 #pair > div, #submit, #fallback { margin-top: 16px }
@@ -98,6 +141,12 @@ p { margin: 8px 0 20px }
 footer { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 12px }
 #notice { flex: 1; overflow-wrap: anywhere }
 #notice[data-error=true] { color: var(--error) }
+@media (max-width: 790px) {
+  #workspace { display: flex; flex-direction: column }
+  #desk, #saved { flex: 1; border: 0 }
+  #workspace[data-pane=list] #desk, #workspace[data-pane=detail] #saved { display: none }
+  .mobileOnly { display: inline-block }
+}
 @media (max-width: 600px) {
   body { font-size: 14px }
   main { gap: 10px }
@@ -108,7 +157,12 @@ footer { justify-content: space-between; border-top: 1px solid var(--line); padd
   #mode { padding-left: 6px; font-size: 11px }
   #myProfile { border: 0; background: none; padding: 0 }
   #myProfile > span:last-child { display: none }
-  #friendList time { white-space: normal; text-align: right }
+  #desk { padding: 10px }
+  #status { font-size: 12px }
+  .log { padding: 0 6px }
+  #chat, #reader { gap: 8px; min-height: 270px }
+  #stage { max-height: 35vh }
+  #compose input { flex-basis: 100px }
   #reader .person { flex: 1; min-width: 120px }
   #account #authSwitch { margin-left: 0 }
   footer span + span { display: none }

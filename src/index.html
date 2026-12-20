@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Low 0.4 / private terminal</title>
+  <title>Low 0.5 / private terminal</title>
   <link rel="stylesheet" href="/low.css">
   <script defer src="/transport.js"></script>
   <script defer src="/storage.js"></script>
+  <script defer src="/requests.js"></script>
   <script defer src="/home.js"></script>
   <script defer src="/calls.js"></script>
   <script defer src="/app.js"></script>
@@ -40,6 +41,8 @@
         </div>
         <label for="editName">nickname</label>
         <input id="editName" maxlength="36" autocomplete="off" placeholder="display name">
+        <label><input id="staySignedIn" type="checkbox"> Remember me on this device</label>
+        <small>Anyone using this browser profile can open a remembered account. Sign out to remove the saved login.</small>
         <label><input id="keepHistory" type="checkbox"> Save new messages, photos and videos here</label>
         <small>Saved friends stay available when message saving is off. Your nickname, @id and picture are shared with the person you connect to.</small>
         <div class="row actions">
@@ -88,6 +91,8 @@
         <label for="confirmPassword">repeat password</label>
         <input id="confirmPassword" type="password" maxlength="256" autocomplete="new-password">
       </div>
+      <label class="check"><input id="rememberMe" type="checkbox"> Remember me on this device</label>
+      <small>Use only on a device you trust. Low will open without a password until you sign out.</small>
       <p class="hint" id="authError" role="alert" hidden></p>
       <div class="row actions">
         <button id="authSubmit" class="primary">create account ↵</button>
@@ -100,20 +105,53 @@
     </div>
   </section>
 
-  <section id="setup" hidden>
-    <div class="row"><b id="step">01 / Internet</b><button id="reset" hidden>start over</button></div>
-    <div id="saved" hidden>
-      <div class="row">
-        <h2>Saved chats</h2>
-        <input id="findFriend" placeholder="find @id or nickname" autocomplete="off" spellcheck="false" aria-label="Search saved chats">
-      </div>
-      <div id="friendList"></div>
-      <p class="hint" id="savedHint"></p>
+  <div id="workspace" data-pane="list" hidden>
+  <section id="saved" aria-label="Chat list">
+    <div class="row listTitle">
+      <h2>Chats</h2>
+      <button id="newChat">+ new chat</button>
     </div>
+    <form id="searchForm" class="row" role="search">
+      <input id="findFriend" placeholder="Search or enter @id" autocomplete="off" spellcheck="false" autocapitalize="off" aria-label="Find a chat or enter a username">
+      <button id="searchGo" aria-label="Open or message by username">→</button>
+    </form>
+    <button id="backActive" hidden>↩ live chat</button>
+    <div id="friendList"></div>
+    <p class="hint" id="savedHint"></p>
+    <div id="inbox" hidden>
+      <label class="check"><input type="checkbox" id="allowRequests"> Receive @id requests</label>
+      <small id="requestStatus" role="status"></small>
+      <small>Uses ppng.io while available. Anyone who knows your @id may notice you’re online.</small>
+    </div>
+  </section>
+  <div id="desk">
+  <section id="requestView" class="panel" hidden>
+    <b id="requestKind">chat request</b>
+    <h1 id="requestTitle"></h1>
+    <p id="requestHint"></p>
+    <div id="verify" hidden>
+      <small>Safety code</small>
+      <strong id="safetyCode"></strong>
+      <p class="hint">Anyone can choose this @id. Compare these numbers and letters with your friend through a trusted channel before sharing anything private. No need to type them here.</p>
+    </div>
+    <div class="row actions">
+      <button class="primary" id="acceptRequest">accept chat</button>
+      <button id="cancelRequest">cancel</button>
+    </div>
+  </section>
+  <section id="setup" hidden>
+    <div class="row"><b id="step">01 / Internet</b><button id="setupBack" class="mobileOnly">← chats</button><button id="reset" hidden>start over</button></div>
     <h1 id="heading">Connect with a friend</h1>
     <p id="guide"></p>
+    <div id="lookup" hidden>
+      <form class="row" id="lookupForm">
+        <input id="recipient" aria-label="Friend’s username" placeholder="@username" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="25" required>
+        <button id="messageById" class="primary">message ↵</button>
+      </form>
+      <p class="hint">Your friend must have Low open with <b>Receive @id requests</b> on. Requests use ppng.io. Names are local and can be shared by different people.</p>
+    </div>
     <div id="choices" class="row">
-      <button id="create" class="primary">create invite ↗</button>
+      <button id="create">create invite ↗</button>
       <button id="join">join with invite</button>
     </div>
     <div id="fallback" class="row" hidden>
@@ -165,7 +203,8 @@
     <div class="row">
       <button id="readerBack">← chats</button>
       <span class="person" id="readerPeer"></span>
-      <button id="reconnect" class="primary">reconnect</button>
+      <button id="pingFriend" class="primary">message</button>
+      <button id="reconnect">reconnect</button>
     </div>
     <p class="hint" id="readerHint"></p>
     <div class="row">
@@ -181,7 +220,7 @@
   </section>
 
   <section id="chat" hidden>
-    <div class="row"><span id="peer" class="person"></span><span id="saveState" class="hint" role="status"></span></div>
+    <div class="row"><button id="chatBack" class="mobileOnly">← chats</button><span id="peer" class="person"></span><span id="saveState" class="hint" role="status"></span></div>
     <nav>
       <button id="voice">/voice</button>
       <button id="video">/video</button>
@@ -206,9 +245,11 @@
       <button id="send" class="primary">send ↵</button>
     </form>
   </section>
+  </div>
+  </div>
   <footer>
     <span id="notice" role="status">Loading Low…</span>
-    <span id="version">v0.4 · 1:1</span>
+    <span id="version">v0.5 · 1:1</span>
   </footer>
 </main>
 </body>
